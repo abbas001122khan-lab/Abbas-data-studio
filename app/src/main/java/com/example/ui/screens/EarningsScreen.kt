@@ -1,0 +1,231 @@
+package com.example.ui.screens
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import com.example.model.ProjectStatus
+import com.example.model.StudioProject
+import com.example.ui.components.EarningsTrendChart
+import com.example.ui.components.StatusPill
+import com.example.ui.components.StudioCard
+import com.example.ui.theme.StudioTheme
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Date
+import java.util.Locale
+
+@Composable
+fun EarningsScreen(
+    projects: List<StudioProject>,
+    onUpdateAmount: (String, Double) -> Unit
+) {
+    val strings = StudioTheme.strings
+    var editingProject by remember { mutableStateOf<StudioProject?>(null) }
+    var editedText by remember { mutableStateOf("") }
+
+    val totalEarned = remember(projects) {
+        projects.filter { it.status == ProjectStatus.COMPLETED || it.status == ProjectStatus.ARCHIVED }
+            .sumOf { it.amountUsd }
+    }
+    val pendingAmount = remember(projects) {
+        projects.filter { it.status == ProjectStatus.IN_PROGRESS || it.status == ProjectStatus.DRAFT }
+            .sumOf { it.amountUsd }
+    }
+    val completedCount = remember(projects) {
+        projects.count { it.status == ProjectStatus.COMPLETED || it.status == ProjectStatus.ARCHIVED }
+    }
+
+    val thisMonthEarned = remember(projects) {
+        val nowCal = Calendar.getInstance()
+        val curY = nowCal.get(Calendar.YEAR)
+        val curM = nowCal.get(Calendar.MONTH)
+        projects.filter { it.status == ProjectStatus.COMPLETED || it.status == ProjectStatus.ARCHIVED }
+            .filter {
+                val c = Calendar.getInstance().apply { timeInMillis = it.completedAt ?: it.updatedAt }
+                c.get(Calendar.YEAR) == curY && c.get(Calendar.MONTH) == curM
+            }.sumOf { it.amountUsd }
+    }
+
+    val last6Months = remember(projects) {
+        val fmt = SimpleDateFormat("MMM", Locale.ROOT)
+        val cal = Calendar.getInstance()
+        val buckets = linkedMapOf<String, Double>()
+        for (i in 5 downTo 0) {
+            val c = (cal.clone() as Calendar).apply { add(Calendar.MONTH, -i) }
+            val key = "${c.get(Calendar.YEAR)}-${c.get(Calendar.MONTH)}"
+            buckets[key] = 0.0
+        }
+        projects.filter { it.status == ProjectStatus.COMPLETED || it.status == ProjectStatus.ARCHIVED }
+            .forEach { p ->
+                val c = Calendar.getInstance().apply { timeInMillis = p.completedAt ?: p.updatedAt }
+                val key = "${c.get(Calendar.YEAR)}-${c.get(Calendar.MONTH)}"
+                if (buckets.containsKey(key)) {
+                    buckets[key] = (buckets[key] ?: 0.0) + p.amountUsd
+                }
+            }
+        buckets.entries.map { (ym, amt) ->
+            val parts = ym.split("-")
+            val c = Calendar.getInstance().apply {
+                set(Calendar.YEAR, parts[0].toInt())
+                set(Calendar.MONTH, parts[1].toInt())
+                set(Calendar.DAY_OF_MONTH, 1)
+            }
+            fmt.format(Date(c.timeInMillis)) to amt
+        }
+    }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        item {
+            Text(text = strings.earningsTitle, style = MaterialTheme.typography.headlineMedium)
+        }
+
+        // KPI 2x2 grid
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    EarningsKpiCard(strings.totalEarned, "$${String.format("%.0f", totalEarned)}", StudioTheme.colors.success, Modifier.weight(1f))
+                    EarningsKpiCard(strings.thisMonth, "$${String.format("%.0f", thisMonthEarned)}", MaterialTheme.colorScheme.primary, Modifier.weight(1f))
+                }
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    EarningsKpiCard(strings.completedOrders, completedCount.toString(), MaterialTheme.colorScheme.onSurface, Modifier.weight(1f))
+                    EarningsKpiCard(strings.pendingPayments, "$${String.format("%.0f", pendingAmount)}", StudioTheme.colors.warning, Modifier.weight(1f))
+                }
+            }
+        }
+
+        item {
+            EarningsTrendChart(points = last6Months)
+        }
+
+        item {
+            Text(
+                text = strings.perProjectEarnings,
+                style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.padding(top = 6.dp)
+            )
+        }
+
+        if (projects.isEmpty()) {
+            item {
+                StudioCard {
+                    Text(
+                        "Add a project to start tracking Fiverr earnings and monthly trends.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        } else {
+            items(projects, key = { it.id }) { p ->
+                StudioCard(
+                    onClick = {
+                        editingProject = p
+                        editedText = if (p.amountUsd == 0.0) "" else String.format(Locale.ROOT, "%.0f", p.amountUsd)
+                    },
+                    contentPadding = PaddingValues(14.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(p.clientName, style = MaterialTheme.typography.titleMedium)
+                            Spacer(Modifier.height(4.dp))
+                            StatusPill(p.status)
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                text = "$${String.format("%.0f", p.amountUsd)}",
+                                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                                color = StudioTheme.colors.success
+                            )
+                            IconButton(
+                                onClick = {
+                                    editingProject = p
+                                    editedText = String.format(Locale.ROOT, "%.0f", p.amountUsd)
+                                }
+                            ) {
+                                Icon(Icons.Outlined.Edit, contentDescription = strings.editAmountTitle)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    editingProject?.let { proj ->
+        AlertDialog(
+            onDismissRequest = { editingProject = null },
+            title = { Text("${strings.editAmountTitle}\n${proj.clientName}") },
+            text = {
+                OutlinedTextField(
+                    value = editedText,
+                    onValueChange = { editedText = it.filter { ch -> ch.isDigit() || ch == '.' } },
+                    singleLine = true,
+                    prefix = { Text("$") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    modifier = Modifier.fillMaxWidth()
+                )
+            },
+            confirmButton = {
+                Button(onClick = {
+                    val value = editedText.toDoubleOrNull() ?: 0.0
+                    onUpdateAmount(proj.id, value)
+                    editingProject = null
+                }) { Text(strings.saveBtn) }
+            },
+            dismissButton = {
+                TextButton(onClick = { editingProject = null }) { Text(strings.cancelBtn) }
+            }
+        )
+    }
+}
+
+@Composable
+private fun EarningsKpiCard(
+    label: String,
+    value: String,
+    accent: androidx.compose.ui.graphics.Color,
+    modifier: Modifier = Modifier
+) {
+    StudioCard(modifier = modifier, contentPadding = PaddingValues(14.dp)) {
+        Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Spacer(Modifier.height(4.dp))
+        Text(value, style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold), color = accent)
+    }
+}

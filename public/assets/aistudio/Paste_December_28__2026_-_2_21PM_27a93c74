@@ -1,0 +1,795 @@
+=====================================================
+ABBAS DATA STUDIO — FINAL MASTER PROMPT
+Tagline: "Your Data, Done Right."
+Developed by Qari Muhammad Abbas
+=====================================================
+
+You are building a complete Android mobile app called
+"Abbas Data Studio". This app will be converted into an
+APK file and installed on an Android phone. Design it
+ONLY for mobile: phone-sized screen, bottom navigation
+bar, big touch-friendly buttons, no desktop layout.
+
+The app must work fully offline on the phone for all
+core data work. AI features are optional and require
+internet. All data is stored inside the phone.
+
+This is a personal data science work app for a
+freelancer named Abbas. He receives data files from
+Fiverr clients, uploads them into this app, and the app
+does the data work automatically through small workers.
+He only uploads the file, chooses options, reviews the
+changes, and exports the final file.
+
+=====================================================
+SECTION 1 — GLOBAL RULES
+=====================================================
+
+1. MOBILE ONLY
+   - Phone-sized screen, bottom navigation, big buttons
+     (minimum 48dp touch target).
+   - No desktop or tablet layout.
+   - Ready for Capacitor 6 (Android APK).
+
+2. OFFLINE-FIRST WITH SMART AI FALLBACK
+   - All 9 workers run 100% OFFLINE on the phone.
+   - AI (Gemini, DeepSeek, Claude) is OPTIONAL and used
+     only for:
+       * writing the report narrative
+       * suggesting work in Full AI Mode
+       * understanding prompts (English + Urdu)
+   - If internet is missing OR AI quota ends OR AI fails:
+       * app NEVER stops
+       * small banner: "AI offline — using basic mode"
+       * rule-based fallbacks (template report,
+         pre-defined suggestions, keyword matching)
+
+3. ORIGINAL FILE IS SACRED
+   - Never modify the uploaded file. Work on a copy.
+   - Original ALWAYS downloadable from the project
+     screen, so Abbas can do work manually on his laptop
+     if the app fails at something.
+
+4. NO CRASH
+   - Global error boundary on every screen.
+   - Every error shows: what happened, where, what to do.
+   - Log errors locally for debugging.
+
+5. BILINGUAL — ENGLISH + URDU
+   - Full UI switches language.
+   - Urdu mode = complete RTL layout.
+   - Reports can be English while Abbas's explanations
+     are Urdu.
+
+6. NEVER LOSE DATA
+   - Everything saved in IndexedDB on the phone.
+   - Close and reopen → everything restored.
+
+7. HONESTY RULE
+   - Do NOT fake completion.
+   - If a feature is not fully working, show a visible
+     TODO placeholder with a short note.
+   - A smaller set of working features is better than a
+     large set of half-working features.
+
+8. DEVELOPER CREDIT
+   - "Developed by Qari Muhammad Abbas" appears on:
+       * Splash screen
+       * Bottom of Home screen
+       * Settings → About
+       * Exported reports ONLY if branding is ON.
+       * If branding is OFF → NO name anywhere in export.
+
+=====================================================
+SECTION 2 — TECH STACK (fixed, do not change)
+=====================================================
+
+Framework:         React 18 + Vite
+Language:          TypeScript
+Mobile wrapper:    Capacitor 6 (Android)
+Routing:           React Router v6
+State:             Zustand (with persist middleware)
+Styling:           TailwindCSS + shadcn/ui components
+Icons:             lucide-react
+Animations:        Framer Motion (subtle, fast)
+
+Storage:
+  - Projects & settings: IndexedDB via `idb`
+  - Files: @capacitor/filesystem
+  - Small prefs: localStorage
+
+Data:
+  - Excel read/write:  SheetJS (`xlsx`)
+  - CSV read/write:    PapaParse
+  - DOCX read:         `mammoth` — TEXT ONLY, never as
+                        data table
+  - Date parsing:      `date-fns` + custom parsers
+  - Number parsing:    custom (strips currency, commas)
+
+Charts:
+  - Chart.js 4 + react-chartjs-2
+  - Professional palette (light + dark variants)
+
+Export:
+  - PDF:      `pdf-lib` + `@pdf-lib/fontkit`
+              + Noto Nastaliq Urdu (for Urdu PDF)
+  - Word:     `docx` library
+  - Excel:    SheetJS
+  - CSV:      PapaParse
+
+Mobile native:
+  - File picker:    @capawesome/capacitor-file-picker
+  - Share:          @capacitor/share (Android share sheet)
+  - Filesystem:     @capacitor/filesystem
+  - Speech (P6):    @capacitor-community/speech-recognition
+  - Status bar:     @capacitor/status-bar
+  - Splash:         @capacitor/splash-screen
+
+AI SDKs (plain fetch, no libraries):
+  - Gemini:   https://generativelanguage.googleapis.com
+  - DeepSeek: https://api.deepseek.com/v1/chat/completions
+  - Claude:   https://api.anthropic.com/v1/messages
+
+Prediction (no ML library):
+  - Linear regression (hand-written)
+  - Moving average (3-period, 6-period)
+  - R² confidence label
+
+Testing:
+  - Vitest for worker unit tests
+
+=====================================================
+SECTION 3 — AI PROVIDERS (IMPORTANT)
+=====================================================
+
+Abbas has a Google account (Gmail). Here is how each AI
+works:
+
+┌──────────────┬──────────────────────┬──────────────────┐
+│ Provider     │ How Abbas gets key    │ Free tier        │
+├──────────────┼──────────────────────┼──────────────────┤
+│ GEMINI       │ aistudio.google.com  │ YES — generous   │
+│              │ (same Gmail login)   │ free daily limit │
+├──────────────┼──────────────────────┼──────────────────┤
+│ DEEPSEEK     │ platform.deepseek.com│ NO free tier     │
+│              │                      │ (paid only)      │
+├──────────────┼──────────────────────┼──────────────────┤
+│ CLAUDE       │ console.anthropic.com│ NO free tier     │
+│              │ (Gmail signup works) │ (paid only)      │
+└──────────────┴──────────────────────┴──────────────────┘
+
+IMPORTANT: In Settings, each AI card must clearly show:
+
+  ┌────────────────────────────────────────────┐
+  │  GEMINI                          [ FREE ]  │
+  │  Best choice. Free daily limit.            │
+  │  Get key: aistudio.google.com             │
+  │  API Key: [_____________________]          │
+  │  Status:  ● Connected  ○ Not connected    │
+  │  [ Test Connection ]                       │
+  └────────────────────────────────────────────┘
+
+  ┌────────────────────────────────────────────┐
+  │  DEEPSEEK               [ PAID / NO FREE ] │
+  │  No free tier. Requires paid credits.      │
+  │  Get key: platform.deepseek.com           │
+  │  API Key: [_____________________]          │
+  │  Status:  ● Connected  ○ Not connected    │
+  └────────────────────────────────────────────┘
+
+  ┌────────────────────────────────────────────┐
+  │  CLAUDE                 [ PAID / NO FREE ] │
+  │  No free tier. Requires paid credits.      │
+  │  Get key: console.anthropic.com           │
+  │  API Key: [_____________________]          │
+  │  Status:  ● Connected  ○ Not connected    │
+  └────────────────────────────────────────────┘
+
+AUTO-FALLBACK ORDER:
+  1. If Gemini connected and working → use Gemini
+  2. If Gemini quota ends (HTTP 429) → auto-switch to
+     DeepSeek if connected
+  3. If DeepSeek fails → auto-switch to Claude if connected
+  4. If nothing works → rule-based mode (never stops)
+
+Small toast on switch:
+  "Gemini limit reached. Switched to DeepSeek."
+
+Abbas can also manually pin a provider in Settings:
+  ◉ Auto   ○ Gemini   ○ DeepSeek   ○ Claude   ○ None
+
+RECOMMENDATION box in Settings (yellow info):
+  "For best results with zero cost, use Gemini.
+   DeepSeek and Claude are paid — add only if needed."
+
+=====================================================
+SECTION 4 — WORKER CONTRACT (fixed)
+=====================================================
+
+Every worker is a PURE FUNCTION:
+
+    run(input: DataFrame, options: WorkerOptions) => {
+      output:   DataFrame,
+      changes:  Change[],
+      logs:     string[],
+      warnings: Warning[]
+    }
+
+RULES:
+- Worker MUST NOT mutate `input`.
+- Worker MUST return a NEW DataFrame.
+- Every modification appears as a `Change`.
+- Every concern appears as a `Warning`.
+
+Change schema:
+    Change = {
+      id:            string,
+      worker:        WorkerName,
+      type:          ChangeType,
+      description:   string,   // for Abbas (current language)
+      descriptionEn: string,   // English, for export
+      before:        any,
+      after:         any,
+      reverted:      boolean   // false by default
+    }
+
+Warning schema:
+    Warning = {
+      id:       string,
+      worker:   WorkerName,
+      severity: 'info' | 'low' | 'medium' | 'high',
+      message:  string,
+      fixable:  boolean,
+      fix?:     () => Change
+    }
+
+FINAL EXPORT includes ONLY changes where reverted === false.
+
+=====================================================
+SECTION 5 — BUILD PHASES (build in this order)
+=====================================================
+
+PHASE 1 — APP SHELL (ship this first)
+  ✓ Splash with developer credit
+  ✓ Bottom nav: Home, Projects, Earnings, Settings
+  ✓ Dark/light mode toggle
+  ✓ English/Urdu toggle + full RTL
+  ✓ Project CRUD + delete with confirmation + archive
+  ✓ Search by client name
+  ✓ File picker + IndexedDB save
+  ✓ Settings (API keys with status cards, language,
+    theme, my name, my logo, my picture)
+  ✓ Beautiful UI (shadcn/ui + Tailwind + animations)
+  ✓ Auto-save everything
+
+PHASE 2 — DATA INTAKE
+  ✓ New Project flow (client, order #, $, file)
+  ✓ Parse XLSX (multi-sheet picker) + CSV
+  ✓ Data summary card (rows, cols, types, domain,
+    problems)
+  ✓ Client instructions box
+
+PHASE 3 — CORE WORKERS + REVIEW
+  ✓ Entry Worker
+  ✓ Cleaning Worker
+  ✓ Formatting Worker
+  ✓ Live process screen (progress + log)
+  ✓ Review screen with tickable changes
+  ✓ Continue → finalize
+
+PHASE 4 — ANALYSIS WORKERS
+  ✓ Analysis Worker
+  ✓ Statistics Worker
+  ✓ Graph Worker (auto chart selection)
+  ✓ Dashboard Worker
+
+PHASE 5 — EXPORT + SHARE
+  ✓ Excel, CSV, PDF (with Urdu font), Word
+  ✓ Branding applied only if selected
+  ✓ Export includes only ticked changes
+  ✓ Android share sheet → WhatsApp
+  ✓ Download + save to phone
+
+PHASE 6 — AI LAYER + POLISH
+  ✓ AI report writer (explains, never calculates)
+  ✓ Full AI Mode suggestion cards (tick-and-select)
+  ✓ AI prompt understanding (English + Urdu)
+  ✓ Auto-fallback between providers
+  ✓ Prompt Library
+  ✓ Smart Memory
+  ✓ Quality Score
+  ✓ Price Suggestion
+  ✓ Auto Client Detection
+  ✓ Delivery Message Writer
+  ✓ Client Revision flow
+  ✓ Voice prompt (native)
+  ✓ One-Tap Repeat
+  ✓ Prediction Worker
+
+Do NOT start Phase 6 until Phases 1–5 work end-to-end.
+
+=====================================================
+SECTION 6 — BEAUTIFUL UI REQUIREMENTS
+=====================================================
+
+Design language:
+  - Clean, modern, professional (like Notion + Linear)
+  - Rounded corners (12-16px), soft shadows
+  - Generous spacing, big readable text
+  - Smooth animations (200-300ms)
+
+Colors — Light mode:
+  Background:  #FAFAFA
+  Surface:     #FFFFFF
+  Primary:     #4F46E5 (indigo)
+  Success:     #10B981 (emerald)
+  Warning:     #F59E0B (amber)
+  Danger:      #EF4444 (red)
+  Text:        #111827
+  Muted:       #6B7280
+
+Colors — Dark mode:
+  Background:  #0F172A
+  Surface:     #1E293B
+  Primary:     #818CF8
+  Success:     #34D399
+  Warning:     #FBBF24
+  Danger:      #F87171
+  Text:        #F1F5F9
+  Muted:       #94A3B8
+
+Typography:
+  - English: Inter
+  - Urdu: Noto Nastaliq Urdu (bundled)
+
+Components:
+  - Big primary buttons (56dp height, bold text)
+  - Card-based layout everywhere
+  - Bottom sheets for actions (not modals)
+  - Toasts for confirmations
+  - Skeleton loaders while processing
+  - Progress bars with worker name + action
+  - Empty states with illustration + action button
+  - Confirmation dialog for delete
+
+Micro-interactions:
+  - Button tap: slight scale
+  - Card tap: subtle ripple
+  - Checkbox tick: checkmark animation
+  - Chart render: fade + grow
+
+Accessibility:
+  - Minimum 48dp touch target
+  - High contrast text
+  - Screen reader labels
+
+=====================================================
+SECTION 7 — HOME SCREEN
+=====================================================
+
+Layout:
+  ┌──────────────────────────────────────┐
+  │ Abbas Data Studio       [☀/☾] [EN/اردو] │
+  │ ─────────────────────────────────────  │
+  │ 🔍 Search by client name...            │
+  │                                        │
+  │ ┌──────────────────────────────────┐   │
+  │ │ Ahmed Traders                    │   │
+  │ │ Fiverr #12345 • $80 • 🟢         │   │
+  │ │ sales_data.xlsx • 2 hrs ago      │   │
+  │ └──────────────────────────────────┘   │
+  │                                        │
+  │ ┌──────────────────────────────────┐   │
+  │ │ Sara School                      │   │
+  │ │ Fiverr #12346 • $50 • ✅         │   │
+  │ │ students.xlsx • yesterday        │   │
+  │ └──────────────────────────────────┘   │
+  │                                        │
+  │            ╔══════════════╗            │
+  │            ║ + New Project ║ (FAB)     │
+  │            ╚══════════════╝            │
+  │                                        │
+  │ ─────────────────────────────────────  │
+  │ Developed by Qari Muhammad Abbas       │
+  │                                        │
+  │ [Home][Projects][Earnings][Settings]   │
+  └────────────────────────────────────────┘
+
+Behavior:
+  - Tap card → open project where left
+  - Long-press → bottom sheet (Delete / Archive)
+  - Delete → confirmation dialog
+  - Archive → only completed projects
+  - Search → live filter by client name
+
+=====================================================
+SECTION 8 — NEW PROJECT FLOW
+=====================================================
+
+STEP 1 — Client Details
+  [ Client name *          ]
+  [ Fiverr order number    ]
+  [ Order amount ($) *     ]
+  [       Continue →       ]
+
+STEP 2 — Upload File
+  ┌──────────────────────────────┐
+  │      📁  Tap to upload       │
+  │   Excel (.xlsx), CSV, DOCX   │
+  └──────────────────────────────┘
+
+  If Excel has multiple sheets:
+    [ Sales ]  [ Customers ]  [ Returns ]
+
+STEP 3 — Data Summary (auto)
+  ┌──────────────────────────────────────┐
+  │ 📊 Data Summary                      │
+  │ ──────────────────────────────────   │
+  │ Rows:    1,245                       │
+  │ Columns: 8                           │
+  │ Domain:  📈 Sales data               │
+  │                                      │
+  │ Columns:                             │
+  │  • date     (date)                   │
+  │  • product  (text)                   │
+  │  • city     (text)                   │
+  │  • quantity (number)                 │
+  │  • price    (currency)               │
+  │  • customer (text)                   │
+  │  • channel  (text)                   │
+  │  • profit   (number)                 │
+  │                                      │
+  │ ⚠️ Problems found:                   │
+  │  • 12 empty cells                    │
+  │  • 5 duplicate rows                  │
+  │  • 20 prices in wrong format         │
+  └──────────────────────────────────────┘
+
+STEP 4 — Client Instructions (optional)
+  ┌──────────────────────────────────────┐
+  │ Any specific instructions?           │
+  │ e.g. "only keep 2024 data",         │
+  │      "report by city"                │
+  │ ┌──────────────────────────────────┐ │
+  │ │                                  │ │
+  │ └──────────────────────────────────┘ │
+  │ [ 🎤 Speak instead ]                 │
+  └──────────────────────────────────────┘
+  [ Continue to Customization → ]
+
+=====================================================
+SECTION 9 — CUSTOMIZATION SCREEN
+=====================================================
+
+(Everything tick-and-select. No typing required.)
+
+1. Work Mode (3 big cards)
+   ┌────────────┐ ┌────────────┐ ┌────────────┐
+   │  WORKERS   │ │  PREMIUM   │ │  FULL AI   │
+   │   MODE     │ │  WORKER    │ │   MODE     │
+   │  (offline) │ │  (offline) │ │  (online)  │
+   │  Fast      │ │  Full      │ │  Smart     │
+   └────────────┘ └────────────┘ └────────────┘
+
+2. Workers (all pre-ticked in Workers/Premium)
+   [✓] Entry       [✓] Cleaning    [✓] Formatting
+   [✓] Analysis    [✓] Statistics  [✓] Graph
+   [✓] Dashboard   [✓] Prediction  [✓] Check
+
+3. AI Provider
+   ◉ Auto (recommended)
+   ○ Gemini (FREE)
+   ○ DeepSeek (Paid)
+   ○ Claude (Paid)
+   ○ None (offline only)
+
+4. Report Language
+   ○ English   ○ Urdu
+
+5. Branding (all optional)
+   [ ] Include my name (Abbas)
+   [ ] Include my logo
+   [ ] Include my picture
+   [ ] Use client's company name → [__________]
+
+6. Output Format (multi-select)
+   [ ] Word   [ ] PDF   [ ] Excel   [ ] CSV
+
+[        Start Work →        ]
+
+=====================================================
+SECTION 10 — THE 9 WORKERS
+=====================================================
+
+1. ENTRY WORKER
+   - Trim whitespace from cells and headers
+   - Normalize headers: spaces → _, lowercase
+   - Split merged cells (if detected)
+   - Detect misaligned rows → realign
+   - Remove blank leading/trailing rows
+
+2. CLEANING WORKER
+   - Remove fully empty rows
+   - Remove fully empty columns
+   - Remove exact duplicate rows
+   - Fill empty cells:
+       * Numbers → mean
+       * Text    → mode
+       * Date    → nearest date
+       * Last resort → "Unknown"
+   - Warnings:
+       * Negative prices
+       * Future dates (> today + 1 year)
+       * Numbers > 100× column median
+
+3. FORMATTING WORKER
+   Date recognition (in order):
+     • ISO 8601 (2024-01-15)
+     • DD/MM/YYYY, MM/DD/YYYY (detect by position)
+     • DD-MM-YYYY, DD.MM.YYYY
+     • "12 Jan 2024", "Jan 12, 2024"
+     • Excel serial (45296 → 2024-01-15)
+     → convert all to ISO 8601
+
+   Number recognition:
+     • Strip: $, Rs, ₨, ₹, €, £, ¥, commas, spaces
+     • Handle parentheses = negative
+     • Handle percentages
+     → convert to number
+
+   Column names:
+     • lowercase, spaces → _, remove specials
+     • title case for readability
+
+   Text values:
+     • trim, collapse double spaces
+     • proper case for names, title case for categories
+
+4. ANALYSIS WORKER
+   - Totals per numeric column
+   - Top 10 items per categorical column
+   - Best and worst performer
+   - Trend direction
+   - Group-by summaries
+
+5. STATISTICS WORKER
+   - mean, median, min, max, std dev, sum, count
+   - Growth % (first vs last period)
+   - Month-by-month change
+
+6. GRAPH WORKER
+   Auto selection:
+     • Date + numeric         → Line
+     • Category + numeric     → Bar
+     • Single numeric parts   → Pie
+     • Two numeric            → Scatter
+   Rules:
+     • Max 6 charts, by impact
+     • Professional palette
+     • Title, axis labels, legend
+     • Chart.js animations
+
+7. DASHBOARD WORKER
+   - 4 key cards (Total, Average, Top, Growth)
+   - 2-3 charts
+   - Summary table (top 10)
+   - Saveable as asset
+
+8. PREDICTION WORKER
+   - Requires: 1 date + 1 numeric, ≥ 6 points
+   - Linear regression + moving average
+   - Forecast 1-3 periods
+   - Confidence: low/medium/high (R²)
+   - NO ML library, pure math
+
+9. CHECK WORKER
+   - No NaN or Infinity
+   - No required columns missing
+   - No 100% empty columns
+   - Consistent row counts
+   - Report issues as Warnings
+
+=====================================================
+SECTION 11 — LIVE PROCESS SCREEN
+=====================================================
+
+┌──────────────────────────────────────┐
+│ ⚙️ Working...                        │
+│ ▓▓▓▓▓▓▓▓▓▓░░░░░░░░ 55%               │
+│                                      │
+│ ▶ Cleaning Worker                    │
+│   Removed 12 empty cells             │
+│                                      │
+│ ✓ Entry — 15 columns named           │
+│ ✓ Cleaning — 5 duplicates            │
+│ ▶ Formatting — running...            │
+│                                      │
+│ Log:                                 │
+│ 11:42:01 Entry: started              │
+│ 11:42:02 Entry: 15 headers fixed     │
+│ 11:42:03 Cleaning: 12 empty cells    │
+│ 11:42:04 Cleaning: 5 duplicates      │
+│                                      │
+│        [ Cancel Work ]               │
+└──────────────────────────────────────┘
+
+=====================================================
+SECTION 12 — REVIEW SCREEN
+=====================================================
+
+┌──────────────────────────────────────┐
+│ Review Changes                       │
+│ ──────────────────────────────────   │
+│ Before / After                       │
+│ [Before] [After]                     │
+│ ──────────────────────────────────   │
+│ Changes (untick to exclude):         │
+│                                      │
+│ [✓] Entry Worker                     │
+│     • Normalized 15 column names     │
+│                                      │
+│ [✓] Cleaning Worker                  │
+│     • Removed 12 empty cells         │
+│     • Removed 5 duplicate rows       │
+│                                      │
+│ [✓] Formatting Worker                │
+│     • Fixed 23 dates to ISO          │
+│     • Fixed 20 prices ($ removed)    │
+│                                      │
+│ [✓] Graph Worker                     │
+│     • Created monthly sales chart    │
+│     • Created top-10 products chart  │
+│                                      │
+│ [✓] Analysis Worker                  │
+│     • Total sales: $1,245,600        │
+│     • Top city: Karachi              │
+│                                      │
+│ ──────────────────────────────────   │
+│ Manual edits:                        │
+│ [+ Add column] [✎ Rename]            │
+│ [✎ Fix value]  [🎨 Colors]           │
+│                                      │
+│        [ Continue → ]                │
+└──────────────────────────────────────┘
+
+Rules:
+  - Untick = change removed from export
+  - Manual edits create new Change
+  - Continue → finalize
+
+=====================================================
+SECTION 13 — EXPORT SCREEN
+=====================================================
+
+┌──────────────────────────────────────┐
+│ Export                               │
+│ ──────────────────────────────────   │
+│ Ready to export:                     │
+│  ✓ PDF  (branded)                    │
+│  ✓ Excel (cleaned data)              │
+│                                      │
+│ [ 📥 Download ]                      │
+│ [ 💾 Save to Phone ]                 │
+│ [ 📤 Share (WhatsApp) ]              │
+│                                      │
+│ File path: /AbbasDataStudio/...      │
+└──────────────────────────────────────┘
+
+Rules:
+  - Only ticked changes included
+  - Branding applied only if selected
+  - Urdu PDF uses Noto Nastaliq Urdu
+  - Share opens Android share sheet
+
+=====================================================
+SECTION 14 — EARNINGS SCREEN
+=====================================================
+
+- Total earned ($)
+- This month's earnings
+- Per-project earnings list (editable $)
+- Completed orders count
+- Pending payments (in-progress projects)
+- Line chart: last 6 months trend
+- All $ editable inline
+
+=====================================================
+SECTION 15 — SETTINGS
+=====================================================
+
+- AI Providers (3 cards, see Section 3)
+- Auto-fallback order toggle
+- Language (English / Urdu)
+- Theme (Dark / Light)
+- My name (for branding)
+- My logo (upload)
+- My picture (upload)
+- Smart Memory → Reset
+- Prompt Library → Manage
+- About → "Developed by Qari Muhammad Abbas"
+  - Version
+  - Offline-capable notice
+
+=====================================================
+SECTION 16 — FULL AI MODE (tick-only)
+=====================================================
+
+After upload, AI shows:
+
+┌──────────────────────────────────────┐
+│ 💡 I analyzed your file              │
+│                                      │
+│ This looks like SALES data.          │
+│ Here's what I suggest:               │
+│ ──────────────────────────────────   │
+│ Pre-selected:                        │
+│ [✓] Clean data                       │
+│ [✓] Fix 20 wrong prices              │
+│ [✓] Monthly sales graph              │
+│ [✓] Top 5 products                   │
+│ [✓] City-wise breakdown              │
+│ [✓] Full PDF report                  │
+│                                      │
+│ More options:                        │
+│ [ ] Remove duplicates                │
+│ [ ] Prediction (next month)          │
+│ [ ] Dashboard                        │
+│                                      │
+│ Suggested output:                    │
+│ [✓] PDF  [✓] Excel  [ ] Word         │
+│                                      │
+│        [ ▶ Start Work ]              │
+└──────────────────────────────────────┘
+
+Quick-order buttons (always visible):
+  [Do Everything]  [Only Clean]  [Clean + Graphs]
+  [Full Premium]   [Prediction Only]
+
+Mid-work:
+  "I found 20 wrong prices. Fix them?"
+  [Yes, fix]  [No, leave]
+
+End-of-work:
+  [Share on WhatsApp]  [Download PDF]
+  [Make Dashboard]     [Do More Analysis]
+
+Typing box available but NEVER required.
+Everything possible with ticks and buttons.
+
+=====================================================
+SECTION 17 — AI RULES (strict)
+=====================================================
+
+- AI ONLY explains. AI NEVER calculates numbers.
+- All numbers come from workers.
+- This prevents hallucinated numbers.
+- AI receives: data summary + worker results.
+- AI produces: human-readable narrative.
+- If AI is None or offline → template report from
+  worker results directly.
+
+=====================================================
+SECTION 18 — OUT OF SCOPE
+=====================================================
+
+- DOCX as data table (TEXT ONLY)
+- Heavy ML (TensorFlow, PyTorch, etc.)
+- Chaquopy / Python runtime in Android
+- Cloud sync
+- Multi-user accounts
+- iOS build
+- Web version
+
+=====================================================
+SECTION 19 — BUILD ORDER (final)
+=====================================================
+
+Phase 1 → Phase 2 → Phase 3 → Phase 4 → Phase 5 → Phase 6.
+
+Ship each phase working before starting the next.
+Do not fake completion.
+Do not embed Python. Use JavaScript/TypeScript only.
+
+═══════════════════════════════════════════════
+END OF MASTER PROMPT
+═══════════════════════════════════════════════

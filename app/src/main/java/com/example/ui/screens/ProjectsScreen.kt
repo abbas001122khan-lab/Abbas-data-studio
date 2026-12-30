@@ -22,6 +22,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
@@ -33,11 +34,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.model.ProjectStatus
 import com.example.model.StudioProject
 import com.example.ui.components.DeleteConfirmDialog
 import com.example.ui.components.EmptyStateView
+import com.example.ui.components.StudioCard
 import com.example.ui.theme.StudioTheme
 
 @Composable
@@ -70,7 +73,7 @@ fun ProjectsScreen(
     Column(modifier = Modifier.fillMaxSize()) {
         Text(
             text = strings.navProjects,
-            style = MaterialTheme.typography.headlineMedium,
+            style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
         )
 
@@ -90,19 +93,29 @@ fun ProjectsScreen(
             placeholder = { Text(strings.searchPlaceholder) },
             leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
             singleLine = true,
-            shape = RoundedCornerShape(14.dp),
+            shape = RoundedCornerShape(16.dp),
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedContainerColor = MaterialTheme.colorScheme.surface,
+                unfocusedContainerColor = MaterialTheme.colorScheme.surface,
+                unfocusedBorderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.6f)
+            ),
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp, vertical = 12.dp)
         )
 
         if (filtered.isEmpty()) {
-            EmptyStateView(
-                title = strings.emptyHomeTitle,
-                subtitle = "Switch tabs or start a new client project.",
-                actionText = "+ ${strings.newProject}",
-                onAction = onNewProject
-            )
+            StudioCard(
+                modifier = Modifier.padding(horizontal = 16.dp),
+                contentPadding = PaddingValues(6.dp)
+            ) {
+                EmptyStateView(
+                    title = strings.emptyHomeTitle,
+                    subtitle = "Switch tabs or start a new client project.",
+                    actionText = strings.newProject,
+                    onAction = onNewProject
+                )
+            }
         } else {
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
@@ -110,44 +123,52 @@ fun ProjectsScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 items(filtered, key = { it.id }) { proj ->
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        ProjectCardItem(
-                            project = proj,
-                            onClick = { onOpenProject(proj) },
-                            onLongClick = { }
-                        )
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 4.dp),
-                            horizontalArrangement = Arrangement.End,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            IconButton(onClick = { onDownloadOriginal(proj) }) {
-                                Icon(Icons.Outlined.Download, contentDescription = strings.downloadOriginal, modifier = Modifier.size(20.dp))
-                            }
-                            IconButton(onClick = { onRepeatProject(proj) }) {
-                                Icon(Icons.Outlined.Repeat, contentDescription = strings.repeatProject, modifier = Modifier.size(20.dp))
-                            }
-                            if (proj.status == ProjectStatus.COMPLETED || proj.isArchived) {
-                                IconButton(onClick = { onArchiveProject(proj, !proj.isArchived) }) {
+                    ProjectCardItem(
+                        project = proj,
+                        onClick = { onOpenProject(proj) },
+                        onLongClick = { },
+                        footerContent = {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 2.dp),
+                                horizontalArrangement = Arrangement.End,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                IconButton(onClick = { onDownloadOriginal(proj) }) {
                                     Icon(
-                                        if (proj.isArchived) Icons.Outlined.Unarchive else Icons.Outlined.Archive,
-                                        contentDescription = strings.archiveBtn,
+                                        Icons.Outlined.Download,
+                                        contentDescription = strings.downloadOriginal,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                                IconButton(onClick = { onRepeatProject(proj) }) {
+                                    Icon(
+                                        Icons.Outlined.Repeat,
+                                        contentDescription = strings.repeatProject,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                                if (proj.status == ProjectStatus.COMPLETED || proj.isArchived) {
+                                    IconButton(onClick = { onArchiveProject(proj, !proj.isArchived) }) {
+                                        Icon(
+                                            if (proj.isArchived) Icons.Outlined.Unarchive else Icons.Outlined.Archive,
+                                            contentDescription = strings.archiveBtn,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    }
+                                }
+                                IconButton(onClick = { deleteCandidate = proj }) {
+                                    Icon(
+                                        Icons.Outlined.DeleteOutline,
+                                        contentDescription = strings.deleteBtn,
+                                        tint = MaterialTheme.colorScheme.error,
                                         modifier = Modifier.size(20.dp)
                                     )
                                 }
                             }
-                            IconButton(onClick = { deleteCandidate = proj }) {
-                                Icon(
-                                    Icons.Outlined.DeleteOutline,
-                                    contentDescription = strings.deleteBtn,
-                                    tint = MaterialTheme.colorScheme.error,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
                         }
-                    }
+                    )
                 }
             }
         }

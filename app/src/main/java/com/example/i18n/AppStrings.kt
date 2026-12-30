@@ -171,7 +171,7 @@ data class AppStrings(
 
 val EnglishStrings = AppStrings(
     language = AppLanguage.EN,
-    appName = "Abbas Data Studio",
+    appName = "Abbasi Data Studio",
     tagline = "Your Data, Done Right.",
     devCredit = "Developed by Qari Muhammad Abbas",
     aiOfflineBanner = "AI offline — using basic mode",
@@ -322,7 +322,7 @@ val EnglishStrings = AppStrings(
 
 val UrduStrings = AppStrings(
     language = AppLanguage.UR,
-    appName = "عباس ڈیٹا اسٹوڈیو",
+    appName = "Abbasi Data Studio",
     tagline = "آپ کا ڈیٹا، بالکل درست۔",
     devCredit = "Developed by Qari Muhammad Abbas",
     aiOfflineBanner = "AI آف لائن — بنیادی موڈ فعال ہے",

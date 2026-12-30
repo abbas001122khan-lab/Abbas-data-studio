@@ -124,22 +124,22 @@ class StudioRepository(
     suspend fun saveFrameCache(projectId: String, tag: String, frame: DataFrame) {
         runCatching {
             val dir = File(context.filesDir, "cache/$projectId").apply { mkdirs() }
-            val json = JSONObject().apply {
-                put("sheetName", frame.sheetName)
-                put("columns", JSONArray(frame.columns))
-                val rowsArr = JSONArray()
-                for (r in frame.rows.take(1500)) {
-                    rowsArr.put(JSONArray(r))
-                }
-                put("rows", rowsArr)
-            }
-            File(dir, "$tag.json").writeText(json.toString(), Charsets.UTF_8)
+            // Streaming CSV cache handles 100k–200k+ rows cleanly with tiny memory footprint
+            com.example.data.parsers.CsvParser.writeToFile(File(dir, "$tag.csv"), frame)
+            File(dir, "$tag.meta").writeText(frame.sheetName.ifBlank { "Sheet1" }, Charsets.UTF_8)
         }
     }
 
     suspend fun loadFrameCache(projectId: String, tag: String): DataFrame? {
         return runCatching {
-            val file = File(context.filesDir, "cache/$projectId/$tag.json")
+            val dir = File(context.filesDir, "cache/$projectId")
+            val csvFile = File(dir, "$tag.csv")
+            if (csvFile.exists()) {
+                val sheet = File(dir, "$tag.meta").takeIf { it.exists() }?.readText(Charsets.UTF_8)?.trim().orEmpty().ifBlank { "Sheet1" }
+                return com.example.data.parsers.CsvParser.parseFile(csvFile, sheet)
+            }
+            // Legacy JSON cache fallback for older saved projects
+            val file = File(dir, "$tag.json")
             if (!file.exists()) return null
             val json = JSONObject(file.readText(Charsets.UTF_8))
             val sheet = json.optString("sheetName", "Sheet1")
@@ -278,6 +278,7 @@ class StudioRepository(
         clientCompanyName = branding.clientCompanyName,
         outputFormatsCsv = outputFormats.joinToString(",") { it.name },
         chartPaletteName = chartPaletteName,
+        dashboardTemplateName = dashboardTemplateName,
         domain = domain,
         rowCount = rowCount,
         colCount = colCount,
@@ -327,6 +328,7 @@ class StudioRepository(
             .toSet()
             .ifEmpty { setOf(OutputFormat.PDF, OutputFormat.EXCEL) },
         chartPaletteName = chartPaletteName,
+        dashboardTemplateName = dashboardTemplateName,
         domain = domain,
         rowCount = rowCount,
         colCount = colCount,

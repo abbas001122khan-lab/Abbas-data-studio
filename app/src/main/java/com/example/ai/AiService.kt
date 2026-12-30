@@ -102,6 +102,7 @@ object AiService {
             modelName = "gemini-4-hydrogen",
             generationConfig = generationConfig {
                 responseMimeType = "application/json"
+                maxOutputTokens = 8192
                 thinkingConfig = thinkingConfig {
                     thinkingLevel = ThinkingLevel.LOW
                 }
@@ -114,6 +115,7 @@ object AiService {
             modelName = "gemini-3.5-flash-lite",
             generationConfig = generationConfig {
                 responseMimeType = "application/json"
+                maxOutputTokens = 8192
                 thinkingConfig = thinkingConfig {
                     thinkingLevel = ThinkingLevel.MINIMAL
                 }
@@ -174,13 +176,23 @@ object AiService {
     }
 
     /**
-     * Generates strict JSON from built-in Gemini AI (used by Autonomous AI Data Scientist).
+     * Streams strict JSON from built-in Gemini AI with split-timeout failover
+     * (prevents unary 60s hangs and thinking-token truncation).
      */
     suspend fun generateStructuredJson(prompt: String): String {
-        try {
-            return withTimeout(PRIMARY_TIMEOUT_MS) {
-                primaryGeminiJsonModel.generateContent(prompt).text.orEmpty().trim()
+        suspend fun streamFrom(model: GenerativeModel): String {
+            val buffer = StringBuilder()
+            model.generateContentStream(prompt).collect { chunk ->
+                val delta = chunk.text
+                if (!delta.isNullOrEmpty()) {
+                    buffer.append(delta)
+                }
             }
+            return buffer.toString().trim()
+        }
+
+        try {
+            return withTimeout(PRIMARY_TIMEOUT_MS) { streamFrom(primaryGeminiJsonModel) }
         } catch (e: TimeoutCancellationException) {
             currentCoroutineContext().ensureActive()
             Log.w(TAG, "Primary JSON Gemini model timed out after ${PRIMARY_TIMEOUT_MS}ms; falling back", e)
@@ -192,14 +204,13 @@ object AiService {
             }
             Log.w(TAG, "Primary JSON Gemini model hit transient error; falling back to flash-lite", e)
         }
-        return withTimeout(FALLBACK_TIMEOUT_MS) {
-            fallbackGeminiJsonModel.generateContent(prompt).text.orEmpty().trim()
-        }
+        return withTimeout(FALLBACK_TIMEOUT_MS) { streamFrom(fallbackGeminiJsonModel) }
     }
 
     data class StructuredJsonResult(
         val json: String,
-        val providerLabel: String
+        val providerLabel: String,
+        val errorMessage: String? = null
     )
 
     /**
@@ -258,8 +269,19 @@ object AiService {
         }
 
         // Default: Built-in Gemini AI via Firebase AI Logic (zero key, zero password)
-        val raw = generateStructuredJson(prompt)
-        return if (raw.isNotBlank()) StructuredJsonResult(raw, "Built-in Gemini AI") else null
+        return try {
+            val raw = generateStructuredJson(prompt)
+            if (raw.isNotBlank()) StructuredJsonResult(raw, "Built-in Gemini AI") else null
+        } catch (e: TimeoutCancellationException) {
+            currentCoroutineContext().ensureActive()
+            Log.w(TAG, "Built-in Gemini JSON timed out", e)
+            null
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e(TAG, "Built-in Gemini JSON failed: ${e.message}", e)
+            null
+        }
     }
 
     /**
@@ -273,16 +295,25 @@ object AiService {
             if (reply.isNotBlank()) {
                 AiTestResult(true, "Built-in Gemini AI is active and ready (${elapsedMs}ms).")
             } else {
-                AiTestResult(false, "Gemini returned an empty response.")
+                AiTestResult(false, "Gemini returned an empty response. Please retry.")
             }
         } catch (e: TimeoutCancellationException) {
             Log.e(TAG, "Built-in Gemini test timed out", e)
-            AiTestResult(false, "Connection timed out. Please check your internet and try again.")
+            AiTestResult(false, "Connection timed out after 60s. Check internet connection and try again.")
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             Log.e(TAG, "Built-in Gemini test failed", e)
-            AiTestResult(false, e.localizedMessage ?: "Built-in Gemini AI failed to connect.")
+            val msg = e.localizedMessage.orEmpty()
+            val friendly = when {
+                msg.contains("403") || msg.contains("App Check", ignoreCase = true) ->
+                    "App Check verification failed (HTTP 403). Rebuild with provisioned Firebase config."
+                msg.contains("429") || msg.contains("quota", ignoreCase = true) ->
+                    "Rate limit reached (HTTP 429). Please wait a moment and try again."
+                msg.isNotBlank() -> msg
+                else -> "Built-in Gemini AI failed to connect."
+            }
+            AiTestResult(false, friendly)
         }
     }
 
@@ -328,14 +359,17 @@ object AiService {
             "Write the executive summary in clear, client-ready English."
         }
         val prompt = """
-You are a senior data analyst writing a short executive report summary for a client.
-CRITICAL RULE: NEVER invent or calculate any new numbers. Use ONLY the exact numbers provided below from our verified offline data workers.
+You are a senior business intelligence analyst writing an executive, client-ready report summary.
+CRITICAL RULE: NEVER invent or calculate any new numbers. Use ONLY the exact numbers provided below from our verified offline data workers and ML engine.
+Formatting rule: Use only standard ASCII punctuation and plain bullets (-), no fancy arrows or star glyphs.
 
 $langInstruction
-Keep it concise (3 short paragraphs with bullet highlights):
-1. Data preparation completed
-2. Key findings & trends
-3. Recommended next action
+Structure the report cleanly with these clear sections:
+1. Executive Headline (1 strong sentence summarizing overall performance & data quality)
+2. Key Metrics & Highlights (bullet list of exact headline totals, averages, growth, and top/bottom performers)
+3. Trends, Segments & ML Insights (explain trends, correlations, clustering, forecast, or anomalies if provided)
+4. Data Quality & Corrections Completed (briefly summarize cleaning & QA verification applied)
+5. Actionable Recommendations (3 concrete next steps based strictly on the findings)
 
 VERIFIED WORKER FACTS:
 $contextFacts
@@ -468,7 +502,7 @@ Do NOT mention any AI tool names.
                 appendLine("Executive Summary — ${project.clientName}")
                 appendLine()
                 appendLine("1. Data Preparation:")
-                appendLine("Processed '${project.originalFileName}' (${output.beforeFrame.rowCount} raw rows → ${output.afterFrame.rowCount} verified rows across ${output.afterFrame.colCount} columns). Applied ${activeChangeDescriptions.size} reviewed improvements. Original source file remained untouched.")
+                appendLine("Processed '${project.originalFileName}' (${output.beforeFrame.rowCount} raw rows to ${output.afterFrame.rowCount} verified rows across ${output.afterFrame.colCount} columns). Applied ${activeChangeDescriptions.size} reviewed improvements. Original source file remained untouched.")
                 appendLine()
                 appendLine("2. Key Findings:")
                 if (primaryStat != null) {
@@ -655,7 +689,7 @@ Best regards"""
                         )
                     }
                     Request.Builder()
-                        .url("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=$apiKey")
+                        .url("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=$apiKey")
                         .post(bodyJson.toString().toRequestBody(jsonMedia))
                         .build()
                 }
@@ -705,12 +739,36 @@ Best regards"""
             appendLine("Best performer: ${a.bestPerformer}")
             appendLine("Worst performer: ${a.worstPerformer}")
             appendLine("Trend direction: ${a.trendDirection}")
+            a.topItemsByCategory.entries.take(2).forEach { (catCol, items) ->
+                val summary = items.take(5).joinToString(", ") {
+                    "${it.label}=${ValueParsers.formatCompact(it.value)} (${String.format(Locale.ROOT, "%.1f%%", it.sharePercent)})"
+                }
+                appendLine("Top $catCol: $summary")
+            }
         }
-        output.stats.take(4).forEach { s ->
+        output.stats.take(5).forEach { s ->
             appendLine("Stats(${s.column}): sum=${ValueParsers.formatExact(s.sum)}, mean=${ValueParsers.formatExact(s.mean)}, median=${ValueParsers.formatExact(s.median)}, min=${ValueParsers.formatExact(s.min)}, max=${ValueParsers.formatExact(s.max)}, growth=${s.growthPercent?.let { String.format(Locale.ROOT, "%.1f%%", it) } ?: "N/A"}")
         }
         output.prediction?.let { p ->
             appendLine("Forecast (${p.confidence.label}, R2=${String.format(Locale.ROOT, "%.2f", p.rSquared)}): ${p.forecasts.joinToString(", ") { "${it.first}=${ValueParsers.formatExact(it.second)}" }}")
+        }
+        output.mlReport?.let { ml ->
+            if (ml.correlations.isNotEmpty()) {
+                val corrs = ml.correlations.take(3).joinToString("; ") { "${it.colA} vs ${it.colB} r=${String.format(Locale.ROOT, "%.2f", it.r)} (${it.strength})" }
+                appendLine("ML Correlations: $corrs")
+            }
+            ml.bestBooster?.let { b ->
+                appendLine("ML Best Model (${b.boosterType.label}): target=${b.targetColumn}, R2=${String.format(Locale.ROOT, "%.2f", b.rSquared)}, topFeatures=${b.topFeatures.take(3).joinToString(", ") { it.first }}")
+            }
+            ml.clustering?.let { cl ->
+                appendLine("ML Clusters (k=${cl.k}): ${cl.clusters.take(4).joinToString("; ") { "${it.label} (${it.count} rows)" }}")
+            }
+            if (ml.anomalies.isNotEmpty()) {
+                appendLine("ML Anomalies detected: ${ml.anomalies.size}")
+            }
+        }
+        output.finalQaReport?.let { qa ->
+            appendLine("Final QA Score: ${qa.overallScore}/100 (Grade ${qa.grade}, Approved=${qa.approved})")
         }
         appendLine("Applied Changes (${activeChanges.size}):")
         activeChanges.take(15).forEach { appendLine("- $it") }

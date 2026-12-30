@@ -119,12 +119,13 @@ object StudioTheme {
 fun AbbasDataStudioTheme(
     darkTheme: Boolean = false,
     language: AppLanguage = AppLanguage.EN,
+    fontScale: Float = 1.0f,
     content: @Composable () -> Unit
 ) {
     val colorScheme = if (darkTheme) DarkColorScheme else LightColorScheme
     val isUrdu = language == AppLanguage.UR
     val layoutDirection = if (isUrdu) LayoutDirection.Rtl else LayoutDirection.Ltr
-    val typography = buildStudioTypography(isUrdu)
+    val typography = buildStudioTypography(isUrdu, fontScale)
     val extendedColors = if (darkTheme) {
         StudioExtendedColors(
             success = DarkSuccess,

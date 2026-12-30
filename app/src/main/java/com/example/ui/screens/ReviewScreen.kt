@@ -55,6 +55,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
@@ -63,12 +65,16 @@ import com.example.ai.DataScientistReport
 import com.example.model.DataChange
 import com.example.model.DataFrame
 import com.example.model.DataWarning
+import com.example.model.DashboardTemplateEngine
 import com.example.model.PipelineOutput
 import com.example.model.StudioProject
+import com.example.ui.components.DashboardSlicerBar
+import com.example.ui.components.DashboardTemplatePicker
 import com.example.ui.components.ForecastChartCard
 import com.example.ui.components.PrimaryActionButton
 import com.example.ui.components.StudioCard
 import com.example.ui.components.StudioChartCard
+import com.example.ui.components.TemplatedDashboardCanvas
 import com.example.ui.theme.ChartPaletteChoice
 import com.example.ui.theme.StudioTheme
 
@@ -89,6 +95,7 @@ fun ReviewScreen(
     onRenameColumn: (String, String) -> Unit,
     onReplaceValue: (String, String, String) -> Unit,
     onSelectPalette: (String) -> Unit,
+    onSelectDashboardTemplate: (String) -> Unit,
     onRegenerateNarrative: () -> Unit,
     onFinalizeExport: () -> Unit
 ) {
@@ -104,9 +111,35 @@ fun ReviewScreen(
     var showRenameCol by remember { mutableStateOf(false) }
     var showFixValue by remember { mutableStateOf(false) }
     var showColors by remember { mutableStateOf(false) }
+    var selectedMetricCol by remember(output.afterFrame.columns) { mutableStateOf<String?>(null) }
+    var activeSlicerValue by remember(output.afterFrame.rowCount) { mutableStateOf<String?>(null) }
 
     val palette = remember(project.chartPaletteName) {
         runCatching { ChartPaletteChoice.valueOf(project.chartPaletteName) }.getOrDefault(ChartPaletteChoice.INDIGO)
+    }
+
+    val dashboardSnapshot = remember(
+        output.afterFrame,
+        output.analysis,
+        output.stats,
+        output.charts,
+        project.qualityScore,
+        project.dashboardTemplateName,
+        output.mlReport,
+        selectedMetricCol,
+        activeSlicerValue
+    ) {
+        DashboardTemplateEngine.buildSnapshot(
+            frame = output.afterFrame,
+            analysis = output.analysis,
+            stats = output.stats,
+            charts = output.charts,
+            qualityScoreOverride = project.qualityScore,
+            savedTemplateName = project.dashboardTemplateName,
+            mlReport = output.mlReport,
+            selectedMetricCol = selectedMetricCol,
+            slicerFilterValue = activeSlicerValue
+        )
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
@@ -254,7 +287,7 @@ fun ReviewScreen(
                                             )
                                             allStepFixes.forEach { line ->
                                                 Text(
-                                                    "✓ $line",
+                                                    "- $line",
                                                     style = MaterialTheme.typography.labelSmall,
                                                     color = MaterialTheme.colorScheme.onSurface
                                                 )
@@ -297,7 +330,7 @@ fun ReviewScreen(
                                         color = StudioTheme.colors.successContainer
                                     ) {
                                         Text(
-                                            "${rep.healthScoreBefore} → ${rep.healthScoreAfter}",
+                                            "${rep.healthScoreBefore} to ${rep.healthScoreAfter}",
                                             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                                             color = StudioTheme.colors.success,
                                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
@@ -509,34 +542,36 @@ fun ReviewScreen(
                 }
 
                 1 -> {
-                    // Dashboard KPIs
-                    output.dashboard?.let { dash ->
-                        item {
-                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                dash.kpis.chunked(2).forEach { pair ->
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                    ) {
-                                        pair.forEach { kpi ->
-                                            StudioCard(
-                                                modifier = Modifier.weight(1f),
-                                                contentPadding = PaddingValues(14.dp)
-                                            ) {
-                                                Text(kpi.title, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                                Text(kpi.value, style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold), color = MaterialTheme.colorScheme.primary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                                Text(kpi.subtitle, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
+                    item {
+                        DashboardTemplatePicker(
+                            selectedTemplateName = project.dashboardTemplateName,
+                            snapshot = dashboardSnapshot,
+                            isUrdu = isUrdu,
+                            onSelectTemplate = onSelectDashboardTemplate
+                        )
                     }
 
-                    // Charts
-                    items(output.charts, key = { it.id }) { chart ->
-                        StudioChartCard(chart = chart, palette = palette)
+                    item {
+                        DashboardSlicerBar(
+                            snapshot = dashboardSnapshot,
+                            selectedMetricCol = selectedMetricCol,
+                            activeSlicerValue = dashboardSnapshot.activeSlicerValue,
+                            isUrdu = isUrdu,
+                            onSelectMetric = { selectedMetricCol = it },
+                            onSelectSlicerValue = { activeSlicerValue = it },
+                            onClearAll = {
+                                activeSlicerValue = null
+                                selectedMetricCol = null
+                            }
+                        )
+                    }
+
+                    item {
+                        TemplatedDashboardCanvas(
+                            title = project.branding.clientCompanyName.ifBlank { project.clientName },
+                            snapshot = dashboardSnapshot,
+                            isUrdu = isUrdu
+                        )
                     }
 
                     // Prediction chart if present
@@ -553,11 +588,16 @@ fun ReviewScreen(
                         }
                     }
 
-                    if (output.charts.isEmpty() && output.prediction == null && output.mlReport == null) {
+                    if (output.charts.isNotEmpty()) {
                         item {
-                            StudioCard {
-                                Text("No charts were generated for this dataset. Enable the Graph Worker to auto-select charts.", style = MaterialTheme.typography.bodyMedium)
-                            }
+                            Text(
+                                if (isUrdu) "تمام خودکار چارٹس (${output.charts.size})" else "All Detailed Charts (${output.charts.size})",
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                modifier = Modifier.padding(top = 4.dp)
+                            )
+                        }
+                        items(output.charts, key = { it.id }) { chart ->
+                            StudioChartCard(chart = chart, palette = palette)
                         }
                     }
                 }
@@ -574,7 +614,7 @@ fun ReviewScreen(
         ) {
             Box(modifier = Modifier.padding(16.dp)) {
                 PrimaryActionButton(
-                    text = "${strings.finalizeExport} →",
+                    text = strings.finalizeExport,
                     icon = Icons.AutoMirrored.Filled.ArrowForward,
                     onClick = onFinalizeExport,
                     testTag = "continue_to_export_button"
@@ -796,6 +836,278 @@ private fun MlLabCard(ml: com.example.workers.MlLabReport, isUrdu: Boolean) {
             }
         }
 
+        ml.recommendedModel?.let { rec ->
+            Spacer(Modifier.height(10.dp))
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(1.5.dp, StudioTheme.colors.success.copy(alpha = 0.65f)),
+                shadowElevation = 2.dp,
+                modifier = Modifier.fillMaxWidth().testTag("recommended_ml_model_card")
+            ) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(4.dp)
+                            .background(StudioTheme.colors.success)
+                    )
+                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Surface(
+                                shape = RoundedCornerShape(999.dp),
+                                color = StudioTheme.colors.successContainer
+                            ) {
+                                Text(
+                                    if (isUrdu) "#1 بہترین تجویز کردہ ماڈل" else "#1 RECOMMENDED MODEL",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
+                                    color = StudioTheme.colors.success,
+                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                                )
+                            }
+                            Text(
+                                "${rec.accuracyPercent}% fit",
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
+                                color = StudioTheme.colors.success
+                            )
+                        }
+                        Text(
+                            rec.modelType.label,
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            (if (isUrdu) "ہدف کالم: " else "Target: ") + "${rec.targetColumn}  |  ${rec.modelType.family}",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        Text(
+                            if (isUrdu && ml.recommendationReasonUr.isNotBlank()) ml.recommendationReasonUr else ml.recommendationReasonEn,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Column(modifier = Modifier.padding(8.dp)) {
+                                    Text("Test R²", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text(
+                                        String.format(java.util.Locale.ROOT, "%.3f", rec.rSquared),
+                                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
+                                    )
+                                }
+                            }
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Column(modifier = Modifier.padding(8.dp)) {
+                                    Text("RMSE", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text(
+                                        com.example.workers.ValueParsers.formatCompact(rec.rmse),
+                                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
+                                    )
+                                }
+                            }
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Column(modifier = Modifier.padding(8.dp)) {
+                                    Text("MAE", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text(
+                                        com.example.workers.ValueParsers.formatCompact(rec.mae),
+                                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
+                                    )
+                                }
+                            }
+                        }
+                        val signals = if (isUrdu && ml.datasetSignalsUr.isNotEmpty()) ml.datasetSignalsUr else ml.datasetSignalsEn
+                        if (signals.isNotEmpty()) {
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                signals.forEach { sig ->
+                                    Surface(
+                                        shape = RoundedCornerShape(999.dp),
+                                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f)
+                                    ) {
+                                        Text(
+                                            sig,
+                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
+                                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        if (rec.topFeatures.isNotEmpty()) {
+                            Text(
+                                (if (isUrdu) "اہم فیچرز: " else "Top drivers: ") +
+                                    rec.topFeatures.joinToString(", ") { "${it.first} (${it.second.toInt()}%)" },
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        if (ml.modelComparison.isNotEmpty()) {
+            Spacer(Modifier.height(10.dp))
+            Text(
+                if (isUrdu) "تمام ML ماڈلز کا موازنہ (${ml.modelComparison.size} ماڈلز، 80/20 ٹیسٹ)" else "All ML Models Compared (${ml.modelComparison.size} Models, 80/20 Holdout)",
+                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                color = MaterialTheme.colorScheme.primary
+            )
+            Spacer(Modifier.height(4.dp))
+            ml.modelComparison.forEach { m ->
+                val accentColor = if (m.isRecommended) StudioTheme.colors.success else MaterialTheme.colorScheme.primary
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = if (m.isRecommended) StudioTheme.colors.successContainer.copy(alpha = 0.35f) else MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(1.dp, if (m.isRecommended) StudioTheme.colors.success.copy(alpha = 0.55f) else MaterialTheme.colorScheme.outlineVariant),
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp)
+                ) {
+                    Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Surface(
+                                    shape = RoundedCornerShape(6.dp),
+                                    color = accentColor.copy(alpha = 0.14f)
+                                ) {
+                                    Text(
+                                        "#${m.rank}",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
+                                        color = accentColor,
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                    )
+                                }
+                                Column {
+                                    Text(
+                                        m.modelType.label,
+                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        if (isUrdu) m.bestForUr else m.bestForEn,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                            Text(
+                                "R² ${String.format(java.util.Locale.ROOT, "%.2f", m.rSquared)}",
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.ExtraBold),
+                                color = accentColor
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(6.dp)
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(MaterialTheme.colorScheme.surfaceVariant)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth((m.rSquared.toFloat()).coerceIn(0.03f, 1f))
+                                    .height(6.dp)
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .background(accentColor)
+                            )
+                        }
+                        Text(
+                            "RMSE = ${com.example.workers.ValueParsers.formatCompact(m.rmse)}  |  MAE = ${com.example.workers.ValueParsers.formatCompact(m.mae)}  |  ${m.modelType.family}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+        } else if (ml.boosters.isNotEmpty()) {
+            Spacer(Modifier.height(10.dp))
+            Text(
+                if (isUrdu) "GBDT بوسٹر ماڈلز (80/20 ٹیسٹ رزلٹ)" else "GBDT Booster Models (80/20 Test Evaluation)",
+                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                color = MaterialTheme.colorScheme.primary
+            )
+            Spacer(Modifier.height(4.dp))
+            ml.boosters.forEach { b ->
+                val isBest = b == ml.bestBooster
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = if (isBest) StudioTheme.colors.successContainer.copy(alpha = 0.55f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp)
+                ) {
+                    Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
+                        Text(
+                            "${if (isBest) "Best: " else ""}${b.boosterType.label} -> ${b.targetColumn}",
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold)
+                        )
+                        Text(
+                            "R² = ${String.format(java.util.Locale.ROOT, "%.2f", b.rSquared)}  |  RMSE = ${com.example.workers.ValueParsers.formatCompact(b.rmse)}  |  MAE = ${com.example.workers.ValueParsers.formatCompact(b.mae)}  (${b.trainCount}/${b.testCount})",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+        }
+
+        if (ml.columnProfiles.isNotEmpty()) {
+            Spacer(Modifier.height(10.dp))
+            Text(
+                if (isUrdu) "کالم ٹائپ کلاسیفائر" else "Column Type Classifier",
+                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                color = MaterialTheme.colorScheme.primary
+            )
+            Spacer(Modifier.height(4.dp))
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                ml.columnProfiles.take(10).forEach { cp ->
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+                    ) {
+                        Text(
+                            "${cp.columnName}: ${cp.semanticType.label}",
+                            style = MaterialTheme.typography.labelSmall,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                        )
+                    }
+                }
+            }
+        }
+
         ml.regression?.let { reg ->
             Spacer(Modifier.height(10.dp))
             Text(
@@ -804,7 +1116,7 @@ private fun MlLabCard(ml: com.example.workers.MlLabReport, isUrdu: Boolean) {
                 color = MaterialTheme.colorScheme.primary
             )
             Text(
-                "${reg.featureColumn} → ${reg.targetColumn}  |  R² = ${String.format(java.util.Locale.ROOT, "%.2f", reg.rSquared)}  |  RMSE = ${com.example.workers.ValueParsers.formatCompact(reg.rmse)}  (n=${reg.sampleCount})",
+                "${reg.featureColumn} to ${reg.targetColumn}  |  R² = ${String.format(java.util.Locale.ROOT, "%.2f", reg.rSquared)}  |  RMSE = ${com.example.workers.ValueParsers.formatCompact(reg.rmse)}  (n=${reg.sampleCount})",
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -829,7 +1141,7 @@ private fun MlLabCard(ml: com.example.workers.MlLabReport, isUrdu: Boolean) {
                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
                     ) {
                         Text(
-                            "${pair.colA} ↔ ${pair.colB}: r=${String.format(java.util.Locale.ROOT, "%.2f", pair.r)} (${pair.strength})",
+                            "${pair.colA} vs ${pair.colB}: r=${String.format(java.util.Locale.ROOT, "%.2f", pair.r)} (${pair.strength})",
                             style = MaterialTheme.typography.labelSmall,
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
                         )

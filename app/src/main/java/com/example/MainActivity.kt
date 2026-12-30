@@ -113,7 +113,11 @@ fun AbbasDataStudioRoot(vm: StudioViewModel) {
         }
     }
 
-    AbbasDataStudioTheme(darkTheme = settings.darkMode, language = language) {
+    AbbasDataStudioTheme(
+        darkTheme = settings.darkMode,
+        language = language,
+        fontScale = settings.fontScale
+    ) {
         if (showSplash) {
             SplashScreen(onFinished = vm::dismissSplash)
         } else {
@@ -123,7 +127,7 @@ fun AbbasDataStudioRoot(vm: StudioViewModel) {
                 containerColor = MaterialTheme.colorScheme.background,
                 snackbarHost = { SnackbarHost(snackbarHostState) },
                 floatingActionButton = {
-                    if (workflowStep == WorkflowStep.NONE && activeTab != MainTab.HOME) {
+                    if (workflowStep == WorkflowStep.NONE && activeTab != MainTab.HOME && activeTab != MainTab.SETTINGS) {
                         FloatingActionButton(
                             onClick = vm::openAssistant,
                             containerColor = MaterialTheme.colorScheme.primaryContainer,
@@ -281,6 +285,7 @@ fun AbbasDataStudioRoot(vm: StudioViewModel) {
                                     onRenameColumn = vm::renameManualColumn,
                                     onReplaceValue = vm::replaceManualValue,
                                     onSelectPalette = vm::setChartPalette,
+                                    onSelectDashboardTemplate = vm::setDashboardTemplate,
                                     onRegenerateNarrative = vm::regenerateNarrative,
                                     onFinalizeExport = vm::finalizeToExport
                                 )
@@ -352,6 +357,7 @@ fun AbbasDataStudioRoot(vm: StudioViewModel) {
                                         memoryCount = smartMemory.size,
                                         onSetDarkMode = vm::setDarkMode,
                                         onSetLanguage = vm::setLanguage,
+                                        onSetFontScale = vm::setFontScale,
                                         onSetAiMode = vm::setAiProviderMode,
                                         onSetAutoFallback = vm::setAutoFallback,
                                         onUpdateKey = vm::updateApiKey,
@@ -377,6 +383,10 @@ fun AbbasDataStudioRoot(vm: StudioViewModel) {
                     messages = assistantMessages,
                     isGenerating = assistantGenerating,
                     hasActiveProject = activeProject != null,
+                    activeProject = activeProject,
+                    projects = projects,
+                    onSelectProject = vm::selectAssistantProject,
+                    onRenameFile = vm::renameProjectFile,
                     onSendPrompt = vm::askAiAssistant,
                     onClearChat = vm::clearAssistantChat,
                     onDismiss = vm::closeAssistant

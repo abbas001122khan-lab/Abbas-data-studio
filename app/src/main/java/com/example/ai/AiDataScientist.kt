@@ -174,18 +174,18 @@ object AiDataScientist {
 
         val summaryEn = when {
             cloudPlan != null && cloudPlan.summaryEn.isNotBlank() ->
-                "${cloudPlan.summaryEn}\nApplied ${exec.changes.size} fix step(s) modifying ${exec.cellsModifiedCount} cell(s)/row(s). Quality: $scoreBefore → $scoreAfter."
+                "${cloudPlan.summaryEn}\nApplied ${exec.changes.size} fix step(s) modifying ${exec.cellsModifiedCount} cell(s)/row(s). Quality: $scoreBefore to $scoreAfter."
             exec.changes.isNotEmpty() ->
-                "AI Data Scientist scanned ${frame.rowCount} rows × ${frame.colCount} columns, found ${combinedIssues.size} issue(s), and automatically fixed ${exec.cellsModifiedCount} cell(s)/row(s). Quality: $scoreBefore → $scoreAfter."
+                "AI Data Scientist scanned ${frame.rowCount} rows × ${frame.colCount} columns, found ${combinedIssues.size} issue(s), and automatically fixed ${exec.cellsModifiedCount} cell(s)/row(s). Quality: $scoreBefore to $scoreAfter."
             else ->
                 "AI Data Scientist inspected ${frame.rowCount} rows × ${frame.colCount} columns. Your dataset looks clean and consistent (Quality: $scoreAfter/100)."
         }
 
         val summaryUr = when {
             cloudPlan != null && cloudPlan.summaryUr.isNotBlank() ->
-                "${cloudPlan.summaryUr}\nکل ${exec.changes.size} اصلاحات کے ذریعے ${exec.cellsModifiedCount} سیلز/قطاریں خودکار درست کی گئیں۔ کوالٹی اسکور: $scoreBefore → $scoreAfter"
+                "${cloudPlan.summaryUr}\nکل ${exec.changes.size} اصلاحات کے ذریعے ${exec.cellsModifiedCount} سیلز/قطاریں خودکار درست کی گئیں۔ کوالٹی اسکور: $scoreBefore سے $scoreAfter"
             exec.changes.isNotEmpty() ->
-                "AI ڈیٹا سائنٹسٹ نے ${frame.rowCount} قطاروں اور ${frame.colCount} کالمز کا مکمل جائزہ لیا، ${combinedIssues.size} مسائل پکڑے اور ${exec.cellsModifiedCount} سیلز/قطاریں خودکار درست کر دیں۔ کوالٹی: $scoreBefore → $scoreAfter"
+                "AI ڈیٹا سائنٹسٹ نے ${frame.rowCount} قطاروں اور ${frame.colCount} کالمز کا مکمل جائزہ لیا، ${combinedIssues.size} مسائل پکڑے اور ${exec.cellsModifiedCount} سیلز/قطاریں خودکار درست کر دیں۔ کوالٹی: $scoreBefore سے $scoreAfter"
             else ->
                 "AI ڈیٹا سائنٹسٹ نے ${frame.rowCount} قطاروں اور ${frame.colCount} کالمز کا جائزہ لیا — ڈیٹا صاف اور درست ہے (کوالٹی: $scoreAfter/100)۔"
         }
@@ -208,7 +208,7 @@ object AiDataScientist {
 
         val logs = buildList {
             add("AI Data Scientist ($providerLabel): inspected ${frame.rowCount} rows × ${frame.colCount} cols")
-            add("AI Data Scientist: detected ${combinedIssues.size} issue(s), applied ${exec.changes.size} autonomous fix step(s) ($scoreBefore → $scoreAfter)")
+            add("AI Data Scientist: detected ${combinedIssues.size} issue(s), applied ${exec.changes.size} autonomous fix step(s) ($scoreBefore to $scoreAfter)")
             addAll(exec.logs)
         }
 
@@ -279,7 +279,7 @@ object AiDataScientist {
                     }
                     if (count > 0) {
                         totalCellsModified += count
-                        val descEn = "[AI Data Scientist] Unified $count value(s) '${fix.findValue}' → '${fix.replaceValue}' in '${cols[cIdx]}'"
+                        val descEn = "[AI Data Scientist] Unified $count value(s) '${fix.findValue}' to '${fix.replaceValue}' in '${cols[cIdx]}'"
                         val descUr = "[AI ڈیٹا سائنٹسٹ] کالم '${cols[cIdx]}' میں $count جگہ '${fix.findValue}' کو '${fix.replaceValue}' کر دیا"
                         changes.add(
                             DataChange(
@@ -450,9 +450,9 @@ object AiDataScientist {
                     if (oldVal != fix.replaceValue) {
                         rows[rIdx][cIdx] = fix.replaceValue
                         totalCellsModified++
-                        val descEn = "[AI Data Scientist] Row ${rIdx + 1} '${cols[cIdx]}': '$oldVal' → '${fix.replaceValue}'" +
+                        val descEn = "[AI Data Scientist] Row ${rIdx + 1} '${cols[cIdx]}': '$oldVal' to '${fix.replaceValue}'" +
                             if (fix.reasonEn.isNotBlank()) " (${fix.reasonEn})" else ""
-                        val descUr = "[AI ڈیٹا سائنٹسٹ] قطار ${rIdx + 1} '${cols[cIdx]}': '$oldVal' → '${fix.replaceValue}'"
+                        val descUr = "[AI ڈیٹا سائنٹسٹ] قطار ${rIdx + 1} '${cols[cIdx]}': '$oldVal' سے '${fix.replaceValue}'"
                         changes.add(
                             DataChange(
                                 worker = WorkerName.CLEANING,
@@ -475,7 +475,7 @@ object AiDataScientist {
                     val oldName = cols[cIdx]
                     cols[cIdx] = newName
                     totalCellsModified++
-                    val descEn = "[AI Data Scientist] Renamed column '$oldName' → '$newName'"
+                    val descEn = "[AI Data Scientist] Renamed column '$oldName' to '$newName'"
                     val descUr = "[AI ڈیٹا سائنٹسٹ] کالم '$oldName' کا نام '$newName' رکھ دیا"
                     changes.add(
                         DataChange(

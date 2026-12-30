@@ -135,10 +135,50 @@ fun CustomizationScreen(
                 }
             }
 
-            // Fiverr Order-Value Quick Presets (always visible)
+            // Optional Order-Aware Scope Presets (user controls every tool — never forces ML on small orders!)
             item {
+                val amt = project.amountUsd
+                if (amt > 0.0) {
+                    val (suggestedPreset, suggestedLabelEn, suggestedLabelUr) = when {
+                        amt < 20.0 -> Triple("basic", "Basic Clean Only (saves ML & Dashboard)", "صرف صفائی (ML اور ڈیش بورڈ بند رکھیں)")
+                        amt < 45.0 -> Triple("standard", "Standard Excel + Stats + Charts", "اسٹینڈرڈ ایکسل + شماریات + چارٹس")
+                        amt < 80.0 -> Triple("power_bi", "Power BI Dashboard + Forecast", "پاور بی آئی ڈیش بورڈ + پیشگوئی")
+                        else -> Triple("premium", "Full Suite + 10-Model ML Lab", "مکمل پیکج + 10 ML ماڈلز")
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    if (isUrdu) "آرڈر رقم: $${amt.toInt()} کے مطابق تجویز" else "Suggested for $${amt.toInt()} Order",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                                Text(
+                                    if (isUrdu) suggestedLabelUr else suggestedLabelEn,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                            AssistChip(
+                                onClick = { onApplyQuickOrder(suggestedPreset) },
+                                label = { Text(if (isUrdu) "لاگو کریں" else "Match") },
+                                modifier = Modifier.testTag("match_order_scope_button")
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(10.dp))
+                }
                 Text(
-                    if (isUrdu) "فائیور آرڈر کی قیمت کے مطابق فوری انتخاب" else "Fiverr Order Tier Presets",
+                    if (isUrdu) "آپ کی مرضی کے ٹول پیکیج (جب چاہیں آن/آف کریں)" else "Choose Order Scope (You Control Every Tool)",
                     style = MaterialTheme.typography.labelLarge
                 )
                 Spacer(Modifier.height(6.dp))
@@ -148,19 +188,28 @@ fun CustomizationScreen(
                 ) {
                     AssistChip(
                         onClick = { onApplyQuickOrder("basic") },
-                        label = { Text(if (isUrdu) "$5 بیسک (صرف کلین)" else "$5 Basic (Clean Only)") }
+                        label = { Text(if (isUrdu) "بیسک • صرف صفائی" else "Basic: Clean Only") },
+                        modifier = Modifier.testTag("preset_basic")
                     )
                     AssistChip(
                         onClick = { onApplyQuickOrder("standard") },
-                        label = { Text(if (isUrdu) "$30–50 اسٹینڈرڈ" else "$30–50 Standard") }
+                        label = { Text(if (isUrdu) "اسٹینڈرڈ • ایکسل و چارٹس" else "Standard: Excel & Charts") },
+                        modifier = Modifier.testTag("preset_standard")
+                    )
+                    AssistChip(
+                        onClick = { onApplyQuickOrder("power_bi") },
+                        label = { Text(if (isUrdu) "پاور بی آئی ڈیش بورڈ" else "Power BI Dashboard") },
+                        modifier = Modifier.testTag("preset_power_bi")
                     )
                     AssistChip(
                         onClick = { onApplyQuickOrder("premium") },
-                        label = { Text(if (isUrdu) "$100–200 پریمیم (+ML)" else "$100–200 Premium (+ML)") }
+                        label = { Text(if (isUrdu) "پریمیم • مکمل + 10 ML" else "Premium: Full + 10 ML") },
+                        modifier = Modifier.testTag("preset_premium")
                     )
                     AssistChip(
                         onClick = { onApplyQuickOrder("predict") },
-                        label = { Text(if (isUrdu) "صرف پیشگوئی" else "Forecast Only") }
+                        label = { Text(if (isUrdu) "صرف پیشگوئی" else "Forecast Only") },
+                        modifier = Modifier.testTag("preset_predict")
                     )
                 }
             }
@@ -242,45 +291,45 @@ fun CustomizationScreen(
                 }
             }
 
-            // 2b. Independent Premium Add-Ons (Protect $5 orders vs $100-$200 orders!)
+            // 2b. Independent Advanced Features (user decides every single step!)
             item {
                 StudioCard {
                     Text(
-                        if (isUrdu) "الگ سے پریمیم فیچرز (صرف جو کلائنٹ نے خریدا ہو)" else "Premium Add-Ons (Turn ON per order value)",
+                        if (isUrdu) "اضافی ایڈوانسڈ فیچرز (صرف جو آپ چاہیں)" else "Advanced Feature Switches",
                         style = MaterialTheme.typography.titleMedium
                     )
                     Spacer(Modifier.height(4.dp))
                     Text(
                         if (isUrdu) {
-                            "اگر $5 کا کام ہو تو ML اور لمبی رپورٹ بند رکھیں۔ $100+ کے آرڈر پر سب آن کریں۔"
+                            "صرف وہی فیچر آن کریں جو اس فائل کے لیے ضروری ہے۔ باقی بند رکھیں تاکہ کام تیز اور صاف ہو۔"
                         } else {
-                            "Keep ML & deep reports OFF on $5 orders — turn them ON for $100–$200 executive deliverables."
+                            "Enable only what this file actually needs — keep extra modules off for faster, cleaner execution."
                         },
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Spacer(Modifier.height(8.dp))
                     AddonSwitchRow(
-                        title = if (isUrdu) "AI خودکار مرمت (Typo / OCR / خالی سیلز)" else "AI Deep Auto-Repair",
-                        subtitle = if (isUrdu) "ہجے کا فرق اور غلط نمبرز خود درست کرے" else "Fixes spelling variants, OCR typos & missing cells",
+                        title = if (isUrdu) "خودکار مرمت (Typo / خالی سیلز / Subtotals)" else "Deep Auto-Repair & Cleanup",
+                        subtitle = if (isUrdu) "ہجے کا فرق، غلط نمبرز اور سب ٹوٹل قطاریں خود درست کرے" else "Fixes spelling variants, missing cells & subtotal rows",
                         checked = project.includeAiAutoFix,
                         onCheckedChange = onSetIncludeAiAutoFix
                     )
                     AddonSwitchRow(
-                        title = if (isUrdu) "مشین لرننگ لیب ($100+ آرڈرز)" else "ML & Data Science Lab ($100+ Orders)",
-                        subtitle = if (isUrdu) "Correlations، Regression، K-Means، Anomalies" else "Correlations, Linear Regression R², K-Means++, Anomalies",
+                        title = if (isUrdu) "10-ماڈل مشین لرننگ لیب (خودکار بہترین انتخاب)" else "10-Model AutoML Lab (Best Model Recommender)",
+                        subtitle = if (isUrdu) "Linear, Ridge, Lasso, Poly, Tree, RF, KNN, Light/XGB/Cat GBDT + K-Means" else "Linear, Ridge, Lasso, Poly, Tree, RF, KNN, Light/XGB/Cat GBDT + K-Means & Anomalies",
                         checked = project.includeMlLab,
                         onCheckedChange = onSetIncludeMlLab
                     )
                     AddonSwitchRow(
-                        title = if (isUrdu) "AI ایگزیکٹو رپورٹ خلاصہ" else "AI Executive Summary",
-                        subtitle = if (isUrdu) "کلائنٹ کے لیے تفصیلی تحریری خلاصہ (EN/UR)" else "Written client-ready executive narrative in EN/UR",
+                        title = if (isUrdu) "ایگزیکٹو رپورٹ خلاصہ" else "Executive Written Summary",
+                        subtitle = if (isUrdu) "کلائنٹ کے لیے تفصیلی تحریری خلاصہ (EN/UR)" else "Structured client-ready executive summary in EN/UR",
                         checked = project.includeAiSummary,
                         onCheckedChange = onSetIncludeAiSummary
                     )
                     AddonSwitchRow(
-                        title = if (isUrdu) "PDF میں صاف شدہ ڈیٹا ٹیبل صفحات" else "Cleaned Data Table Pages in PDF",
-                        subtitle = if (isUrdu) "مکمل زيبرا اسٹائل ٹیبل (40 قطاروں تک)" else "Formatted multi-page zebra table preview inside PDF",
+                        title = if (isUrdu) "PDF میں مکمل ڈیٹا ٹیبل صفحات" else "Full Dataset Table Pages in PDF",
+                        subtitle = if (isUrdu) "تمام تجزیہ شدہ قطاریں اور کالم (2,000 تک مکمل، بڑے ڈیٹا پر CSV بھی ساتھ)" else "All analyzed rows & columns paginated (auto CSV paired for 100k+ big data)",
                         checked = project.includeDataPreviewInPdf,
                         onCheckedChange = onSetIncludeDataPreviewInPdf
                     )

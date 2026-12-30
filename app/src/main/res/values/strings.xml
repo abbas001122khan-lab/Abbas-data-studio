@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Abbas Data Studio</string>
+    <string name="app_name">Abbasi Data Studio</string>
     <string name="app_tagline">Your Data, Done Right.</string>
     <string name="developer_credit">Developed by Qari Muhammad Abbas</string>
     <string name="ai_offline_banner">AI offline — using basic mode</string>

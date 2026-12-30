@@ -13,7 +13,11 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AccountBalanceWallet
+import androidx.compose.material.icons.outlined.CalendarMonth
+import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
@@ -37,6 +41,7 @@ import com.example.model.StudioProject
 import com.example.ui.components.EarningsTrendChart
 import com.example.ui.components.StatusPill
 import com.example.ui.components.StudioCard
+import com.example.ui.components.StudioMetricTile
 import com.example.ui.theme.StudioTheme
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -112,16 +117,40 @@ fun EarningsScreen(
             Text(text = strings.earningsTitle, style = MaterialTheme.typography.headlineMedium)
         }
 
-        // KPI 2x2 grid
+        // Unified KPI 2x2 grid
         item {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    EarningsKpiCard(strings.totalEarned, "$${String.format("%.0f", totalEarned)}", StudioTheme.colors.success, Modifier.weight(1f))
-                    EarningsKpiCard(strings.thisMonth, "$${String.format("%.0f", thisMonthEarned)}", MaterialTheme.colorScheme.primary, Modifier.weight(1f))
+                    StudioMetricTile(
+                        label = strings.totalEarned,
+                        value = "$${String.format("%.0f", totalEarned)}",
+                        accent = StudioTheme.colors.success,
+                        icon = Icons.Outlined.AccountBalanceWallet,
+                        modifier = Modifier.weight(1f)
+                    )
+                    StudioMetricTile(
+                        label = strings.thisMonth,
+                        value = "$${String.format("%.0f", thisMonthEarned)}",
+                        accent = MaterialTheme.colorScheme.primary,
+                        icon = Icons.Outlined.CalendarMonth,
+                        modifier = Modifier.weight(1f)
+                    )
                 }
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    EarningsKpiCard(strings.completedOrders, completedCount.toString(), MaterialTheme.colorScheme.onSurface, Modifier.weight(1f))
-                    EarningsKpiCard(strings.pendingPayments, "$${String.format("%.0f", pendingAmount)}", StudioTheme.colors.warning, Modifier.weight(1f))
+                    StudioMetricTile(
+                        label = strings.completedOrders,
+                        value = completedCount.toString(),
+                        accent = MaterialTheme.colorScheme.secondary,
+                        icon = Icons.Outlined.CheckCircle,
+                        modifier = Modifier.weight(1f)
+                    )
+                    StudioMetricTile(
+                        label = strings.pendingPayments,
+                        value = "$${String.format("%.0f", pendingAmount)}",
+                        accent = StudioTheme.colors.warning,
+                        icon = Icons.Outlined.Schedule,
+                        modifier = Modifier.weight(1f)
+                    )
                 }
             }
         }
@@ -216,16 +245,3 @@ fun EarningsScreen(
     }
 }
 
-@Composable
-private fun EarningsKpiCard(
-    label: String,
-    value: String,
-    accent: androidx.compose.ui.graphics.Color,
-    modifier: Modifier = Modifier
-) {
-    StudioCard(modifier = modifier, contentPadding = PaddingValues(14.dp)) {
-        Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Spacer(Modifier.height(4.dp))
-        Text(value, style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold), color = accent)
-    }
-}

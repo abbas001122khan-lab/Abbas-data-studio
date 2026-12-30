@@ -39,7 +39,9 @@ import androidx.compose.material.icons.outlined.TextSnippet
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -74,6 +76,7 @@ import com.example.model.AiProviderMode
 import com.example.model.AppSettings
 import com.example.ui.components.DeveloperFooter
 import com.example.ui.components.StudioCard
+import com.example.ui.components.StudioHeroCard
 import com.example.ui.theme.StudioTheme
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -90,6 +93,7 @@ fun SettingsScreen(
     memoryCount: Int,
     onSetDarkMode: (Boolean) -> Unit,
     onSetLanguage: (String) -> Unit,
+    onSetFontScale: (Float) -> Unit = {},
     onSetAiMode: (AiProviderMode) -> Unit,
     onSetAutoFallback: (Boolean) -> Unit,
     onUpdateKey: (ActiveAiProvider, String) -> Unit,
@@ -137,12 +141,9 @@ fun SettingsScreen(
             Text(text = strings.settingsTitle, style = MaterialTheme.typography.headlineMedium)
         }
 
-        // HERO: Built-in Gemini AI (No API Key / No Password Needed!)
+        // HERO: Built-in Gemini AI (Unified Hero Card)
         item {
-            StudioCard(
-                containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f),
-                borderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)
-            ) {
+            StudioHeroCard {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -198,26 +199,39 @@ fun SettingsScreen(
                 Spacer(Modifier.height(12.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Button(
                         onClick = onOpenAiAssistant,
-                        modifier = Modifier.weight(1f)
+                        shape = RoundedCornerShape(12.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
                     ) {
                         Icon(Icons.Outlined.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text(if (isUrdu) "AI کھولیں" else "Open Assistant", maxLines = 1)
+                        Text(if (isUrdu) "AI کھولیں" else "Open AI", maxLines = 1)
                     }
                     OutlinedButton(
                         onClick = { onTestConnection(ActiveAiProvider.GEMINI) },
                         enabled = testingProvider != ActiveAiProvider.GEMINI,
-                        modifier = Modifier.weight(1f)
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.2.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.7f)),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            containerColor = MaterialTheme.colorScheme.surface,
+                            contentColor = MaterialTheme.colorScheme.primary
+                        ),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
                     ) {
                         if (testingProvider == ActiveAiProvider.GEMINI) {
                             CircularProgressIndicator(modifier = Modifier.size(15.dp), strokeWidth = 2.dp)
                             Spacer(Modifier.width(6.dp))
                         }
-                        Text(if (isUrdu) "چیک کریں" else "Test AI", maxLines = 1)
+                        Text(if (isUrdu) "چیک کریں" else "Test AI", maxLines = 1, fontWeight = FontWeight.SemiBold)
                     }
                 }
                 testMessages[ActiveAiProvider.GEMINI]?.let { msg ->
@@ -257,7 +271,7 @@ fun SettingsScreen(
                 Spacer(Modifier.height(10.dp))
                 val features = if (isUrdu) {
                     listOf(
-                        "ہجے اور ناموں کا فرق خود درست کرتا ہے (مثلاً lhr → Lahore)",
+                        "ہجے اور ناموں کا فرق خود درست کرتا ہے (مثلاً lhr سے Lahore)",
                         "خالی سیلز اور غلط نمبرز (جیسے 1,2OO) خود پہچان کر ٹھیک کرتا ہے",
                         "ڈپلیکیٹ قطاریں، خالی کالم اور غیر معمولی منفی قدریں صاف کرتا ہے",
                         "آؤٹ لائیر قدروں کی نشاندہی اور درستگی کرتا ہے",
@@ -265,7 +279,7 @@ fun SettingsScreen(
                     )
                 } else {
                     listOf(
-                        "Merges spelling & abbreviation variants automatically (e.g. lhr → Lahore)",
+                        "Merges spelling & abbreviation variants automatically (e.g. lhr to Lahore)",
                         "Repairs malformed/typo numbers and imputes missing cells smartly",
                         "Removes duplicate rows, blank columns & impossible negative values",
                         "Detects statistical outliers and recalculates all charts & KPIs live",
@@ -386,7 +400,7 @@ fun SettingsScreen(
                                     onClick = { onSetAiMode(mode) },
                                     label = {
                                         Text(
-                                            if (settings.aiProviderMode == mode) "✓ $label" else label,
+                                            if (settings.aiProviderMode == mode) "$label (Active)" else label,
                                             fontWeight = if (settings.aiProviderMode == mode) FontWeight.Bold else FontWeight.Normal
                                         )
                                     }
@@ -466,6 +480,48 @@ fun SettingsScreen(
                 ) {
                     Text(strings.themeLabel, style = MaterialTheme.typography.bodyLarge)
                     Switch(checked = settings.darkMode, onCheckedChange = onSetDarkMode)
+                }
+                HorizontalDivider(modifier = Modifier.padding(vertical = 10.dp))
+                Text(
+                    text = if (isUrdu) "فونٹ سائز (تحریر چھوٹی / بڑی کریں)" else "Font Size (Plus Jakarta Sans)",
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold)
+                )
+                Spacer(Modifier.height(6.dp))
+                val scaleOptions = if (isUrdu) {
+                    listOf(0.88f to "چھوٹا", 1.0f to "نارمل", 1.14f to "بڑا", 1.26f to "بہت بڑا")
+                } else {
+                    listOf(0.88f to "Small", 1.0f to "Normal", 1.14f to "Large", 1.26f to "XL")
+                }
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    scaleOptions.forEach { (scale, label) ->
+                        val selected = kotlin.math.abs(settings.fontScale - scale) < 0.05f
+                        FilterChip(
+                            selected = selected,
+                            onClick = { onSetFontScale(scale) },
+                            label = { Text(label, maxLines = 1) },
+                            modifier = Modifier.testTag("font_scale_${label.lowercase(Locale.ROOT)}")
+                        )
+                    }
+                }
+                Spacer(Modifier.height(6.dp))
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = if (isUrdu) {
+                            "نمونہ تحریر: عباسی ڈیٹا اسٹوڈیو میں خوش آمدید"
+                        } else {
+                            "Preview: Abbasi Data Studio — Clear & Crisp Typography"
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                    )
                 }
             }
         }

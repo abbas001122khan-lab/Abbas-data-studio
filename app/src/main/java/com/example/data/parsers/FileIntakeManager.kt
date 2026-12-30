@@ -51,6 +51,24 @@ object FileIntakeManager {
     fun parseFile(savedFile: SavedOriginalFile, requestedSheet: String? = null): IntakeParseResult {
         val file = File(savedFile.absolutePath)
         return when (savedFile.extension) {
+            "pdf" -> {
+                val parsed = com.example.workers.UnifiedExtractionEngine.parsePdf(file)
+                IntakeParseResult(
+                    savedFile = savedFile,
+                    isDocxTextOnly = true,
+                    docxText = parsed.extractedText,
+                    frame = DataFrame.EMPTY
+                )
+            }
+            "txt", "md", "json" -> {
+                val text = file.readText(Charsets.UTF_8)
+                IntakeParseResult(
+                    savedFile = savedFile,
+                    isDocxTextOnly = true,
+                    docxText = text,
+                    frame = DataFrame.EMPTY
+                )
+            }
             "docx" -> {
                 val text = DocxHandler.extractTextOnly(file)
                 IntakeParseResult(
@@ -63,22 +81,23 @@ object FileIntakeManager {
             "xlsx", "xlsm" -> {
                 val sheets = XlsxParser.listSheets(file)
                 val target = requestedSheet ?: sheets.firstOrNull().orEmpty()
-                val df = XlsxParser.parseSheet(file, target)
+                val rawDf = XlsxParser.parseSheet(file, target)
+                val cleanedDf = com.example.workers.UnifiedExtractionEngine.cleanSpreadsheetStructure(rawDf).frame
                 IntakeParseResult(
                     savedFile = savedFile,
                     availableSheets = sheets,
                     selectedSheet = target,
-                    frame = df
+                    frame = cleanedDf
                 )
             }
             else -> {
-                val content = file.readText(Charsets.UTF_8)
-                val df = CsvParser.parse(content, savedFile.fileName.substringBeforeLast('.'))
+                val rawDf = CsvParser.parseFile(file, savedFile.fileName.substringBeforeLast('.'))
+                val cleanedDf = com.example.workers.UnifiedExtractionEngine.cleanSpreadsheetStructure(rawDf).frame
                 IntakeParseResult(
                     savedFile = savedFile,
-                    availableSheets = listOf(df.sheetName),
-                    selectedSheet = df.sheetName,
-                    frame = df
+                    availableSheets = listOf(cleanedDf.sheetName),
+                    selectedSheet = cleanedDf.sheetName,
+                    frame = cleanedDf
                 )
             }
         }

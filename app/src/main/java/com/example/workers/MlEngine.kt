@@ -48,6 +48,26 @@ data class AnomalyPoint(
     val zScore: Double
 )
 
+enum class BoosterType(val label: String) {
+    HIST_GBDT_LIGHT("Light-Hist GBDT (Large Data)"),
+    REG_GBDT_XGB("XGB-Style Reg. GBDT (General)"),
+    CAT_NATIVE_BOOST("Cat-Native GBDT (Categorical)")
+}
+
+data class BoosterModelResult(
+    val boosterType: BoosterType,
+    val targetColumn: String,
+    val featureColumns: List<String>,
+    val trainCount: Int,
+    val testCount: Int,
+    val rSquared: Double,
+    val rmse: Double,
+    val mae: Double,
+    val topFeatures: List<Pair<String, Double>>,
+    val summaryEn: String,
+    val summaryUr: String
+)
+
 data class MlLabReport(
     val numericColumnsAnalyzed: List<String>,
     val correlations: List<CorrelationPair>,
@@ -55,7 +75,16 @@ data class MlLabReport(
     val clustering: ClusteringResult?,
     val anomalies: List<AnomalyPoint>,
     val executiveTakeawaysEn: List<String>,
-    val executiveTakeawaysUr: List<String>
+    val executiveTakeawaysUr: List<String>,
+    val boosters: List<BoosterModelResult> = emptyList(),
+    val bestBooster: BoosterModelResult? = null,
+    val columnProfiles: List<ClassifiedColumnProfile> = emptyList(),
+    val modelComparison: List<MlModelEvaluation> = emptyList(),
+    val recommendedModel: MlModelEvaluation? = null,
+    val recommendationReasonEn: String = "",
+    val recommendationReasonUr: String = "",
+    val datasetSignalsEn: List<String> = emptyList(),
+    val datasetSignalsUr: List<String> = emptyList()
 )
 
 /**
@@ -135,14 +164,51 @@ object MlEngine {
         // 4. Z-Score Statistical Anomaly Detection
         val anomalies = detectAnomalies(numericCols, vectors)
 
-        // 5. Data Scientist Plain-Language Takeaways
+        // 5. Contextual Cell-Type Classification (LightGBM+CRF-inspired column profiling)
+        val columnProfiles = UnifiedExtractionEngine.classifyColumns(frame)
+
+        // 6. Auto-Select & Train Multi-Model GBDT Booster Suite + Full 10-Model AutoML Tournament
+        val boosters = mutableListOf<BoosterModelResult>()
+        val targetCandidate = regression?.targetColumn ?: numericCols.lastOrNull()
+        if (targetCandidate != null && frame.rowCount >= 10 && frame.columns.size >= 2) {
+            runCatching {
+                val chosen = selectBestBoosterType(frame, columnProfiles)
+                val primaryBoost = trainPredictor(frame, targetCandidate, chosen)
+                boosters.add(primaryBoost)
+                val altType = if (chosen == BoosterType.REG_GBDT_XGB) BoosterType.HIST_GBDT_LIGHT else BoosterType.REG_GBDT_XGB
+                boosters.add(trainPredictor(frame, targetCandidate, altType))
+            }
+        }
+        val bestBooster = boosters.maxByOrNull { it.rSquared }
+        val tournament = if (targetCandidate != null && frame.rowCount >= 10 && frame.columns.size >= 2) {
+            runCatching {
+                MlModelSuite.runTournament(
+                    frame = frame,
+                    targetCol = targetCandidate,
+                    profiles = columnProfiles,
+                    existingBoosters = boosters
+                )
+            }.getOrNull()
+        } else null
+
+        // 7. Data Scientist Plain-Language Takeaways
         val takeawaysEn = mutableListOf<String>()
         val takeawaysUr = mutableListOf<String>()
+        tournament?.let { t ->
+            takeawaysEn.add("Best ML Model: ${t.recommended.modelType.label} for '$targetCandidate' (Test R² = ${fmt2(t.recommended.rSquared)}, ${t.evaluations.size} models compared).")
+            takeawaysUr.add("بہترین تجویز کردہ ماڈل: ${t.recommended.modelType.label} ('$targetCandidate' کے لیے، Test R² = ${fmt2(t.recommended.rSquared)}، کل ${t.evaluations.size} ماڈلز میں سے)۔")
+        }
         sortedCorr.firstOrNull()?.let { top ->
             val dirEn = if (top.r >= 0) "positive" else "negative"
             val dirUr = if (top.r >= 0) "مثبت" else "منفی"
             takeawaysEn.add("${top.strength} $dirEn relationship between '${top.colA}' and '${top.colB}' (r = ${fmt2(top.r)}).")
             takeawaysUr.add("'${top.colA}' اور '${top.colB}' کے درمیان ${if (top.strength == "Strong") "مضبوط" else if (top.strength == "Moderate") "درمیانہ" else "کمزور"} $dirUr تعلق ہے (r = ${fmt2(top.r)})۔")
+        }
+        bestBooster?.let { b ->
+            if (tournament == null) {
+                takeawaysEn.add(b.summaryEn)
+                takeawaysUr.add(b.summaryUr)
+            }
         }
         regression?.let { reg ->
             takeawaysEn.add(reg.summaryEn)
@@ -153,7 +219,7 @@ object MlEngine {
             takeawaysUr.add(cl.summaryUr)
         }
         if (anomalies.isNotEmpty()) {
-            takeawaysEn.add("Flagged ${anomalies.size} statistical anomaly value(s) across numeric features (|Z| ≥ 2.8).")
+            takeawaysEn.add("Flagged ${anomalies.size} statistical anomaly value(s) across numeric features (|Z| >= 2.8).")
             takeawaysUr.add("${anomalies.size} غیر معمولی قدریں (Anomalies) پکڑی گئی ہیں جن کی جانچ فائدہ مند ہے۔")
         }
 
@@ -164,7 +230,251 @@ object MlEngine {
             clustering = clustering,
             anomalies = anomalies.take(12),
             executiveTakeawaysEn = takeawaysEn,
-            executiveTakeawaysUr = takeawaysUr
+            executiveTakeawaysUr = takeawaysUr,
+            boosters = boosters,
+            bestBooster = bestBooster,
+            columnProfiles = columnProfiles,
+            modelComparison = tournament?.evaluations.orEmpty(),
+            recommendedModel = tournament?.recommended,
+            recommendationReasonEn = tournament?.reasonEn.orEmpty(),
+            recommendationReasonUr = tournament?.reasonUr.orEmpty(),
+            datasetSignalsEn = tournament?.datasetSignalsEn.orEmpty(),
+            datasetSignalsUr = tournament?.datasetSignalsUr.orEmpty()
+        )
+    }
+
+    /**
+     * Auto-selects booster strategy mirroring production ML best practices:
+     * - Large tabular data (>= 500 rows) -> Histogram-binned GBDT (LightGBM-style)
+     * - Categorical-heavy tables -> Target-encoded GBDT (CatBoost-style)
+     * - General tables -> L2-Regularized GBDT (XGBoost-style)
+     */
+    fun selectBestBoosterType(frame: DataFrame, profiles: List<ClassifiedColumnProfile> = emptyList()): BoosterType {
+        val catCount = profiles.count { it.semanticType == CellSemanticType.CATEGORY }
+        val total = profiles.size.coerceAtLeast(1)
+        return when {
+            catCount >= total * 0.45 && catCount >= 2 -> BoosterType.CAT_NATIVE_BOOST
+            frame.rowCount >= 500 -> BoosterType.HIST_GBDT_LIGHT
+            else -> BoosterType.REG_GBDT_XGB
+        }
+    }
+
+    /**
+     * Trains a real pure-Kotlin Gradient Boosted Decision Stumps model (with 80/20 split,
+     * L2 regularization, histogram quantile thresholds, or smoothed categorical target encoding).
+     * Throws IllegalArgumentException for non-numeric target columns.
+     */
+    fun trainPredictor(
+        frame: DataFrame,
+        targetCol: String,
+        boosterType: BoosterType = BoosterType.REG_GBDT_XGB
+    ): BoosterModelResult {
+        val targetIdx = frame.columns.indexOf(targetCol)
+        require(targetIdx >= 0) { "Target column '$targetCol' not found in dataset." }
+
+        val targetValues = frame.rows.map { r -> ValueParsers.parseNumber(r.getOrNull(targetIdx).orEmpty()) }
+        val allValidIndices = targetValues.indices.filter { targetValues[it] != null }
+        val targetRatio = allValidIndices.size.toDouble() / frame.rowCount.coerceAtLeast(1)
+        require(allValidIndices.size >= 8 && targetRatio >= 0.5) {
+            "Target column '$targetCol' must be numeric with at least 8 valid values for prediction."
+        }
+        // Deterministic even sampling for massive datasets (100k–200k+ rows) so GBDT trains in <2s
+        val maxTrainSample = 12_000
+        val validTargetIndices = if (allValidIndices.size > maxTrainSample) {
+            val stride = allValidIndices.size.toDouble() / maxTrainSample
+            (0 until maxTrainSample).map { k -> allValidIndices[(k * stride).toInt().coerceAtMost(allValidIndices.lastIndex)] }
+        } else {
+            allValidIndices
+        }
+
+        val featureCols = mutableListOf<String>()
+        val isCatFeature = mutableListOf<Boolean>()
+        val rawColIdx = mutableListOf<Int>()
+
+        for ((cIdx, col) in frame.columns.withIndex()) {
+            if (cIdx == targetIdx) continue
+            val colVals = validTargetIndices.map { rIdx -> frame.rows[rIdx].getOrNull(cIdx)?.trim().orEmpty() }
+            val numCount = colVals.count { ValueParsers.parseNumber(it) != null }
+            val uniqCount = colVals.filter { it.isNotEmpty() }.toSet().size
+            if (numCount >= validTargetIndices.size * 0.5 && uniqCount >= 2) {
+                featureCols.add(col)
+                isCatFeature.add(false)
+                rawColIdx.add(cIdx)
+            } else if (uniqCount in 2..20 && colVals.any { it.isNotEmpty() }) {
+                featureCols.add(col)
+                isCatFeature.add(true)
+                rawColIdx.add(cIdx)
+            }
+        }
+        require(featureCols.isNotEmpty()) { "No usable numeric or categorical feature columns found." }
+
+        // Deterministic 80/20 split (every 5th row goes to holdout test set)
+        val trainRows = mutableListOf<Int>()
+        val testRows = mutableListOf<Int>()
+        validTargetIndices.forEachIndexed { pos, rIdx ->
+            if (pos % 5 == 4) testRows.add(rIdx) else trainRows.add(rIdx)
+        }
+        if (testRows.size < 2) {
+            val cut = (validTargetIndices.size * 0.8).toInt().coerceAtLeast(1)
+            trainRows.clear()
+            testRows.clear()
+            trainRows.addAll(validTargetIndices.take(cut))
+            testRows.addAll(validTargetIndices.drop(cut))
+        }
+
+        val yTrain = DoubleArray(trainRows.size) { i -> targetValues[trainRows[i]]!! }
+        val yTest = DoubleArray(testRows.size) { i -> targetValues[testRows[i]]!! }
+        val globalMean = yTrain.average()
+
+        // Build feature matrices (with smoothed categorical target encoding computed ONLY on train set)
+        val numFeat = featureCols.size
+        val xTrain = Array(numFeat) { DoubleArray(trainRows.size) }
+        val xTest = Array(numFeat) { DoubleArray(testRows.size) }
+
+        for (f in 0 until numFeat) {
+            val cIdx = rawColIdx[f]
+            if (!isCatFeature[f]) {
+                val trVals = trainRows.map { ValueParsers.parseNumber(frame.rows[it].getOrNull(cIdx).orEmpty()) }
+                val med = trVals.filterNotNull().sorted().let { if (it.isEmpty()) 0.0 else it[it.size / 2] }
+                for (i in trainRows.indices) xTrain[f][i] = trVals[i] ?: med
+                for (i in testRows.indices) xTest[f][i] = ValueParsers.parseNumber(frame.rows[testRows[i]].getOrNull(cIdx).orEmpty()) ?: med
+            } else {
+                // Smoothed out-of-leakage target encoding (CatBoost-style)
+                val smoothing = if (boosterType == BoosterType.CAT_NATIVE_BOOST) 3.0 else 6.0
+                val groupSum = mutableMapOf<String, Double>()
+                val groupCnt = mutableMapOf<String, Int>()
+                trainRows.forEachIndexed { i, rIdx ->
+                    val key = frame.rows[rIdx].getOrNull(cIdx)?.trim().orEmpty().lowercase(Locale.ROOT)
+                    groupSum[key] = (groupSum[key] ?: 0.0) + yTrain[i]
+                    groupCnt[key] = (groupCnt[key] ?: 0) + 1
+                }
+                fun encode(key: String): Double {
+                    val s = groupSum[key] ?: 0.0
+                    val c = groupCnt[key] ?: 0
+                    return (s + smoothing * globalMean) / (c + smoothing)
+                }
+                for (i in trainRows.indices) {
+                    xTrain[f][i] = encode(frame.rows[trainRows[i]].getOrNull(cIdx)?.trim().orEmpty().lowercase(Locale.ROOT))
+                }
+                for (i in testRows.indices) {
+                    xTest[f][i] = encode(frame.rows[testRows[i]].getOrNull(cIdx)?.trim().orEmpty().lowercase(Locale.ROOT))
+                }
+            }
+        }
+
+        // Gradient Boosted Decision Stumps with booster-specific hyperparameters
+        val learningRate = when (boosterType) {
+            BoosterType.HIST_GBDT_LIGHT -> 0.14
+            BoosterType.REG_GBDT_XGB -> 0.12
+            BoosterType.CAT_NATIVE_BOOST -> 0.10
+        }
+        val l2Lambda = when (boosterType) {
+            BoosterType.HIST_GBDT_LIGHT -> 1.0
+            BoosterType.REG_GBDT_XGB -> 2.5
+            BoosterType.CAT_NATIVE_BOOST -> 3.0
+        }
+        val nBins = if (boosterType == BoosterType.HIST_GBDT_LIGHT) 12 else 20
+        val trees = 28
+
+        // Precompute histogram quantile split thresholds ONCE (10x–30x faster on big data!)
+        val binThresholds = Array(numFeat) { f ->
+            val sorted = xTrain[f].sorted()
+            val step = (sorted.size / nBins).coerceAtLeast(1)
+            val thrs = ArrayList<Double>(nBins)
+            var idx = step
+            while (idx < sorted.size) {
+                val v = sorted[idx]
+                if (thrs.isEmpty() || v > thrs.last()) thrs.add(v)
+                idx += step
+            }
+            thrs.toDoubleArray()
+        }
+
+        val predTrain = DoubleArray(trainRows.size) { globalMean }
+        val predTest = DoubleArray(testRows.size) { globalMean }
+        val featGain = DoubleArray(numFeat) { 0.0 }
+
+        repeat(trees) {
+            val residuals = DoubleArray(trainRows.size) { i -> yTrain[i] - predTrain[i] }
+            var bestFeat = -1
+            var bestThr = 0.0
+            var bestLeftVal = 0.0
+            var bestRightVal = 0.0
+            var bestGain = 0.0
+            var totalG = 0.0
+            for (r in residuals) totalG += r
+            val baseScore = (totalG * totalG) / (residuals.size + l2Lambda)
+
+            for (f in 0 until numFeat) {
+                val colArr = xTrain[f]
+                val thrs = binThresholds[f]
+                for (tIdx in thrs.indices) {
+                    val thr = thrs[tIdx]
+                    var gL = 0.0; var nL = 0
+                    var gR = 0.0; var nR = 0
+                    for (i in residuals.indices) {
+                        if (colArr[i] <= thr) { gL += residuals[i]; nL++ } else { gR += residuals[i]; nR++ }
+                    }
+                    if (nL < 2 || nR < 2) continue
+                    val scoreL = (gL * gL) / (nL + l2Lambda)
+                    val scoreR = (gR * gR) / (nR + l2Lambda)
+                    val gain = scoreL + scoreR - baseScore
+                    if (gain > bestGain) {
+                        bestGain = gain
+                        bestFeat = f
+                        bestThr = thr
+                        bestLeftVal = gL / (nL + l2Lambda)
+                        bestRightVal = gR / (nR + l2Lambda)
+                    }
+                }
+            }
+
+            if (bestFeat < 0 || bestGain <= 1e-9) return@repeat
+            featGain[bestFeat] += bestGain
+            val fTrain = xTrain[bestFeat]
+            val fTest = xTest[bestFeat]
+            for (i in predTrain.indices) {
+                predTrain[i] += learningRate * if (fTrain[i] <= bestThr) bestLeftVal else bestRightVal
+            }
+            for (i in predTest.indices) {
+                predTest[i] += learningRate * if (fTest[i] <= bestThr) bestLeftVal else bestRightVal
+            }
+        }
+
+        val yTestMean = yTest.average()
+        var ssRes = 0.0
+        var ssTot = 0.0
+        var absErrSum = 0.0
+        for (i in yTest.indices) {
+            val err = yTest[i] - predTest[i]
+            ssRes += err * err
+            ssTot += (yTest[i] - yTestMean) * (yTest[i] - yTestMean)
+            absErrSum += abs(err)
+        }
+        val r2 = if (ssTot > 1e-12) (1.0 - ssRes / ssTot).coerceIn(0.0, 1.0) else 0.0
+        val rmse = sqrt(ssRes / yTest.size.coerceAtLeast(1))
+        val mae = absErrSum / yTest.size.coerceAtLeast(1)
+        val totalGain = featGain.sum().takeIf { it > 1e-12 } ?: 1.0
+        val topFeatures = featureCols.indices
+            .map { f -> featureCols[f] to (featGain[f] / totalGain) * 100.0 }
+            .sortedByDescending { it.second }
+            .take(4)
+
+        val summaryEn = "${boosterType.label} predicting '$targetCol': Test R² = ${fmt2(r2)}, RMSE = ${ValueParsers.formatCompact(rmse)}, MAE = ${ValueParsers.formatCompact(mae)} (${trainRows.size} train / ${testRows.size} test)."
+        val summaryUr = "${boosterType.label} ماڈل ('$targetCol'): ٹیسٹ R² = ${fmt2(r2)}، RMSE = ${ValueParsers.formatCompact(rmse)} (${trainRows.size} ٹرین / ${testRows.size} ٹیسٹ)۔"
+
+        return BoosterModelResult(
+            boosterType = boosterType,
+            targetColumn = targetCol,
+            featureColumns = featureCols,
+            trainCount = trainRows.size,
+            testCount = testRows.size,
+            rSquared = r2,
+            rmse = rmse,
+            mae = mae,
+            topFeatures = topFeatures,
+            summaryEn = summaryEn,
+            summaryUr = summaryUr
         )
     }
 
@@ -225,7 +535,7 @@ object MlEngine {
         rowCount: Int
     ): ClusteringResult? {
         if (features.isEmpty()) return null
-        val rows = mutableListOf<DoubleArray>()
+        val allCompleteRows = mutableListOf<DoubleArray>()
         for (rIdx in 0 until rowCount) {
             val vals = DoubleArray(features.size)
             var complete = true
@@ -237,7 +547,14 @@ object MlEngine {
                 }
                 vals[fIdx] = v
             }
-            if (complete) rows.add(vals)
+            if (complete) allCompleteRows.add(vals)
+        }
+        // Deterministic sampling up to 5,000 rows keeps K-Means instant on 100k–200k+ datasets
+        val rows = if (allCompleteRows.size > 5000) {
+            val stride = allCompleteRows.size.toDouble() / 5000
+            (0 until 5000).map { k -> allCompleteRows[(k * stride).toInt().coerceAtMost(allCompleteRows.lastIndex)] }
+        } else {
+            allCompleteRows
         }
         val k = when {
             rows.size >= 12 -> 3
@@ -304,7 +621,7 @@ object MlEngine {
             if (memberIdx.isEmpty()) return@mapNotNull null
             val avgRaw = DoubleArray(dims) { d -> memberIdx.map { rows[it][d] }.average() }
             val centSummary = features.indices.take(2).joinToString(" • ") { d ->
-                "${features[d]} ≈ ${ValueParsers.formatCompact(avgRaw[d])}"
+                "${features[d]} ~ ${ValueParsers.formatCompact(avgRaw[d])}"
             }
             Triple(avgRaw[0], memberIdx.size, centSummary)
         }.sortedBy { it.first }

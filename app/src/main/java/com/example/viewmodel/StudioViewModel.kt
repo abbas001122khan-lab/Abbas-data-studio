@@ -282,9 +282,9 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                     } else ""
                 }.orEmpty()
                 val langHint = if (settings.value.languageCode == "ur") {
-                    "You are an embedded AI Data Scientist inside Abbas Data Studio. NEVER tell the user to visit another website. Respond helpfully in clear Urdu unless the user writes exclusively in English.\n\n"
+                    "You are an embedded AI Data Scientist inside Abbasi Data Studio. NEVER tell the user to visit another website. Respond helpfully in clear Urdu unless the user writes exclusively in English.\n\n"
                 } else {
-                    "You are an embedded AI Data Scientist inside Abbas Data Studio. NEVER tell the user to visit another website. Respond concisely and helpfully matching the user's language (English or Urdu).\n\n"
+                    "You are an embedded AI Data Scientist inside Abbasi Data Studio. NEVER tell the user to visit another website. Respond concisely and helpfully matching the user's language (English or Urdu).\n\n"
                 }
                 val finalPrompt = "$langHint$contextNote User request: ${userPrompt.trim()}"
 
@@ -367,6 +367,92 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     fun setDarkMode(dark: Boolean) {
         viewModelScope.launch {
             repo.settingsStore.update { it.copy(darkMode = dark) }
+        }
+    }
+
+    fun setFontScale(scale: Float) {
+        viewModelScope.launch {
+            repo.settingsStore.update { it.copy(fontScale = scale.coerceIn(0.85f, 1.35f)) }
+        }
+    }
+
+    fun renameProjectFile(projectId: String, newFileName: String) {
+        val cleaned = newFileName.trim()
+        if (cleaned.isEmpty()) return
+        viewModelScope.launch {
+            val target = projects.value.firstOrNull { it.id == projectId }
+                ?: _activeProject.value?.takeIf { it.id == projectId }
+                ?: return@launch
+            val updated = target.copy(originalFileName = cleaned)
+            if (_activeProject.value?.id == projectId) {
+                _activeProject.value = updated
+            }
+            repo.upsertProject(updated)
+            val isUrdu = settings.value.languageCode == "ur"
+            emitToast(
+                if (isUrdu) "فائل کا نام اپ ڈیٹ ہو گیا: $cleaned"
+                else "File name updated: $cleaned"
+            )
+        }
+    }
+
+    fun selectAssistantProject(project: StudioProject) {
+        viewModelScope.launch {
+            _activeProject.value = project
+            try {
+                val cachedBefore = repo.loadFrameCache(project.id, "before")
+                val cachedAfter = repo.loadFrameCache(project.id, "after")
+                val savedChanges = repo.getChanges(project.id)
+                val savedWarnings = repo.getWarnings(project.id)
+                _activeChanges.value = savedChanges
+                _activeWarnings.value = savedWarnings
+
+                if (cachedBefore != null && cachedAfter != null) {
+                    rawBeforeFrame = cachedBefore
+                    val summary = ValueParsers.buildDataSummary(cachedBefore)
+                    _dataSummary.value = summary
+                    _aiSuggestions.value = ValueParsers.buildRuleBasedSuggestions(summary)
+                    _pipelineOutput.value = runFastReconstructAnalytics(
+                        cachedBefore,
+                        cachedAfter,
+                        savedChanges,
+                        savedWarnings,
+                        project
+                    )
+                } else if (project.originalFilePath.isNotBlank() && File(project.originalFilePath).exists()) {
+                    val saved = SavedOriginalFile(
+                        fileName = project.originalFileName,
+                        absolutePath = project.originalFilePath,
+                        extension = project.originalFileName.substringAfterLast('.', "csv").lowercase(),
+                        sizeBytes = File(project.originalFilePath).length()
+                    )
+                    val parsed = withContext(Dispatchers.IO) {
+                        FileIntakeManager.parseFile(saved, project.selectedSheet.ifBlank { null })
+                    }
+                    _intakeResult.value = parsed
+                    if (!parsed.isDocxTextOnly && parsed.frame.columns.isNotEmpty()) {
+                        rawBeforeFrame = parsed.frame
+                        val sum = ValueParsers.buildDataSummary(parsed.frame)
+                        _dataSummary.value = sum
+                        _aiSuggestions.value = ValueParsers.buildRuleBasedSuggestions(sum)
+                    }
+                    _pipelineOutput.value = null
+                } else {
+                    _pipelineOutput.value = null
+                }
+                val name = project.originalFileName.ifBlank { project.clientName.ifBlank { "Project" } }
+                val isUrdu = settings.value.languageCode == "ur"
+                emitToast(
+                    if (isUrdu) "منتخب فائل: $name"
+                    else "Target file: $name"
+                )
+            } catch (e: Exception) {
+                reportError(
+                    "Select Assistant File",
+                    e.message ?: "Failed to load selected file.",
+                    "Try another project file."
+                )
+            }
         }
     }
 
@@ -793,6 +879,11 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         val project = _activeProject.value ?: return
         val workers = when (preset) {
             "all", "premium" -> WorkerName.entries.toSet()
+            "power_bi" -> setOf(
+                WorkerName.ENTRY, WorkerName.CLEANING, WorkerName.FORMATTING,
+                WorkerName.ANALYSIS, WorkerName.STATISTICS, WorkerName.GRAPH,
+                WorkerName.DASHBOARD, WorkerName.PREDICTION, WorkerName.CHECK
+            )
             "clean", "basic" -> setOf(WorkerName.ENTRY, WorkerName.CLEANING, WorkerName.FORMATTING, WorkerName.CHECK)
             "standard", "clean_graphs" -> setOf(
                 WorkerName.ENTRY, WorkerName.CLEANING, WorkerName.FORMATTING,
@@ -803,26 +894,34 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         }
         val formats = when (preset) {
             "premium", "all" -> setOf(OutputFormat.PDF, OutputFormat.EXCEL, OutputFormat.WORD)
+            "power_bi" -> setOf(OutputFormat.PDF, OutputFormat.EXCEL)
             "basic", "clean" -> setOf(OutputFormat.EXCEL, OutputFormat.CSV)
             "standard" -> setOf(OutputFormat.PDF, OutputFormat.EXCEL)
             else -> project.outputFormats
         }
         val (workMode, mlOn, aiFixOn, aiSumOn, pdfTblOn) = when (preset) {
             "premium", "all" -> TierConfig(WorkMode.PREMIUM, true, true, true, true)
+            "power_bi" -> TierConfig(WorkMode.WORKERS, false, true, true, true)
             "standard", "clean_graphs" -> TierConfig(WorkMode.WORKERS, false, true, true, true)
             "predict" -> TierConfig(WorkMode.WORKERS, false, false, true, false)
-            else -> TierConfig(WorkMode.WORKERS, false, true, false, true)
+            else -> TierConfig(WorkMode.WORKERS, false, true, false, false)
         }
+        val templateName = if (preset == "power_bi") "POWER_BI" else project.dashboardTemplateName
         _activeProject.value = project.copy(
             workMode = workMode,
             selectedWorkers = workers,
             outputFormats = formats,
+            dashboardTemplateName = templateName,
             includeMlLab = mlOn,
             includeAiAutoFix = aiFixOn,
             includeAiSummary = aiSumOn,
             includeDataPreviewInPdf = pdfTblOn
         )
-        emitToast("Tier applied: ${workers.size}/9 workers • ML=${if (mlOn) "ON" else "OFF"}")
+        val isUrdu = settings.value.languageCode == "ur"
+        emitToast(
+            if (isUrdu) "پیکیج لاگو: ${workers.size}/9 ٹولز • ML=${if (mlOn) "آن" else "آف"}"
+            else "Scope applied: ${workers.size}/9 tools | ML=${if (mlOn) "ON" else "OFF"}"
+        )
     }
 
     private data class TierConfig(
@@ -906,6 +1005,13 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         viewModelScope.launch { repo.upsertProject(updated) }
     }
 
+    fun setDashboardTemplate(templateName: String) {
+        val project = _activeProject.value ?: return
+        val updated = project.copy(dashboardTemplateName = templateName)
+        _activeProject.value = updated
+        viewModelScope.launch { repo.upsertProject(updated) }
+    }
+
     // --- Live Processing ---
 
     fun startProcessing() {
@@ -968,12 +1074,14 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                             )
                         },
                         onVerifyStep = { worker, before, after, result ->
+                            val isBigData = rawBeforeFrame.rowCount >= 20_000
+                            val qaProject = if (isBigData) runningProject.copy(aiProviderMode = AiProviderMode.NONE) else runningProject
                             val outcome = GeminiQaGate.verifyStepAndAutoFix(
                                 worker = worker,
                                 before = before,
                                 after = after,
                                 result = result,
-                                project = runningProject,
+                                project = qaProject,
                                 settings = settings.value
                             )
                             collectedStepQa.add(outcome.qaResult)
@@ -1002,10 +1110,11 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                 var usedCloudScientist = false
 
                 if (shouldRunAiScientist) {
-                    val useCloudAi = runningProject.aiProviderMode != AiProviderMode.NONE
+                    val isBigData = rawBeforeFrame.rowCount >= 20_000
+                    val useCloudAi = !isBigData && runningProject.aiProviderMode != AiProviderMode.NONE
                     _processState.value = _processState.value.copy(
                         progress = 0.78f,
-                        logs = (_processState.value.logs + "AI Data Scientist: Inspecting file & fixing errors...").takeLast(80),
+                        logs = (_processState.value.logs + if (isBigData) "Local Big-Data Engine: Auditing ${rawBeforeFrame.rowCount} rows offline..." else "AI Data Scientist: Inspecting file & fixing errors...").takeLast(80),
                         isRunning = true
                     )
                     val scientistRes = withContext(Dispatchers.Default) {
@@ -1082,9 +1191,9 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                     AiService.generateNarrative(runningProject, finalOutput, settings.value)
                 } else {
                     val basicSummary = if (settings.value.languageCode == "ur") {
-                        "بنیادی کلیننگ مکمل ہو گئی (${finalOutput.beforeFrame.rowCount} → ${finalOutput.afterFrame.rowCount} قطاریں، ${finalOutput.changes.size} تبدیلیاں)۔ آپ کے منتخب کردہ ٹِک شدہ ورکرز ہی چلائے گئے۔"
+                        "بنیادی کلیننگ مکمل ہو گئی (${finalOutput.beforeFrame.rowCount} سے ${finalOutput.afterFrame.rowCount} قطاریں، ${finalOutput.changes.size} تبدیلیاں)۔ آپ کے منتخب کردہ ٹِک شدہ ورکرز ہی چلائے گئے۔"
                     } else {
-                        "Basic cleaning completed (${finalOutput.beforeFrame.rowCount} → ${finalOutput.afterFrame.rowCount} rows, ${finalOutput.changes.size} changes applied). Only your ticked workers were executed."
+                        "Basic cleaning completed (${finalOutput.beforeFrame.rowCount} to ${finalOutput.afterFrame.rowCount} rows, ${finalOutput.changes.size} changes applied). Only your ticked workers were executed."
                     }
                     com.example.ai.AiNarrativeResult(
                         text = basicSummary,
@@ -1239,7 +1348,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         val newChange = DataChange(
             worker = WorkerName.ENTRY,
             type = "manual_rename_column",
-            description = "Renamed column '$oldName' → '$cleanNew'",
+            description = "Renamed column '$oldName' to '$cleanNew'",
             descriptionEn = "Renamed column '$oldName' to '$cleanNew'"
         )
         persistManualEdit(out, newFrame, newChange)
@@ -1261,7 +1370,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         val newChange = DataChange(
             worker = WorkerName.CLEANING,
             type = "manual_fix_value",
-            description = "Replaced $count occurrence(s) of '$findText' → '$replaceText' in '$columnName'",
+            description = "Replaced $count occurrence(s) of '$findText' with '$replaceText' in '$columnName'",
             descriptionEn = "Replaced $count value(s) of '$findText' with '$replaceText' in '$columnName'"
         )
         persistManualEdit(out, newFrame, newChange)

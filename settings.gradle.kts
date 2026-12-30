@@ -22,6 +22,6 @@ dependencyResolutionManagement {
   }
 }
 
-rootProject.name = "Abbas Data Studio"
+rootProject.name = "Abbasi Data Studio"
 
 include(":app")

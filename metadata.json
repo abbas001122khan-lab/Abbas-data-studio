@@ -1,5 +1,5 @@
 {
-  "name": "Abbas Data Studio",
+  "name": "Abbasi Data Studio",
   "description": "Offline-first mobile data science workspace for cleaning, analyzing, charting, forecasting, and exporting client spreadsheets with optional AI narratives and full English/Urdu RTL support.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]

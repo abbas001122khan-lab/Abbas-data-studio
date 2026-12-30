@@ -181,7 +181,7 @@ fun ProcessScreen(
                                             color = if (ok) StudioTheme.colors.successContainer else MaterialTheme.colorScheme.tertiaryContainer
                                         ) {
                                             Text(
-                                                "${if (ok) "AI ✓" else "AI !"} ${item.qaScore}",
+                                                "${if (ok) "AI OK" else "AI !"} ${item.qaScore}",
                                                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                                                 color = if (ok) StudioTheme.colors.success else MaterialTheme.colorScheme.onTertiaryContainer,
                                                 modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
@@ -207,7 +207,7 @@ fun ProcessScreen(
                             if (item.qaFixesApplied.isNotEmpty()) {
                                 item.qaFixesApplied.forEach { fixDesc ->
                                     Text(
-                                        "  ✓ $fixDesc",
+                                        "  - $fixDesc",
                                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
                                         color = StudioTheme.colors.success
                                     )

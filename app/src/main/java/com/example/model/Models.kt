@@ -261,7 +261,8 @@ data class ExportConfig(
     val customSubtitle: String = "",
     val customAuthor: String = "",
     val whiteLabelClean: Boolean = true,
-    val includeOrderNumber: Boolean = false
+    val includeOrderNumber: Boolean = false,
+    val fullDataExport: Boolean = true
 )
 
 data class ExportedFileInfo(
@@ -287,7 +288,8 @@ data class AppSettings(
     val claudeConnected: Boolean = false,
     val myName: String = "Qari Muhammad Abbas",
     val myLogoUri: String = "",
-    val myPictureUri: String = ""
+    val myPictureUri: String = "",
+    val fontScale: Float = 1.0f
 )
 
 data class MidWorkPrompt(
@@ -330,6 +332,7 @@ data class StudioProject(
     val branding: BrandingOptions = BrandingOptions(),
     val outputFormats: Set<OutputFormat> = setOf(OutputFormat.PDF, OutputFormat.EXCEL),
     val chartPaletteName: String = "INDIGO",
+    val dashboardTemplateName: String = "AUTO",
     val domain: String = "General",
     val rowCount: Int = 0,
     val colCount: Int = 0,

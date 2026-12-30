@@ -1,6 +1,7 @@
 package com.example.ui.screens
 
 import android.text.format.DateUtils
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
@@ -21,10 +22,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Archive
 import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.EditNote
+import androidx.compose.material.icons.outlined.FolderOpen
+import androidx.compose.material.icons.outlined.Insights
 import androidx.compose.material.icons.outlined.Repeat
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Unarchive
@@ -33,7 +37,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -52,6 +55,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.model.AiProviderMode
 import com.example.model.AppSettings
 import com.example.model.ProjectStatus
 import com.example.model.StudioProject
@@ -61,6 +66,8 @@ import com.example.ui.components.EmptyStateView
 import com.example.ui.components.HeaderToggleControls
 import com.example.ui.components.StatusPill
 import com.example.ui.components.StudioCard
+import com.example.ui.components.StudioHeroCard
+import com.example.ui.components.StudioMetricTile
 import com.example.ui.theme.StudioTheme
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
@@ -80,6 +87,7 @@ fun HomeScreen(
     onOpenAiAssistant: () -> Unit
 ) {
     val strings = StudioTheme.strings
+    val isUrdu = strings.language.code == "ur"
     var searchQuery by remember { mutableStateOf("") }
     var sheetProject by remember { mutableStateOf<StudioProject?>(null) }
     var deleteCandidate by remember { mutableStateOf<StudioProject?>(null) }
@@ -94,13 +102,20 @@ fun HomeScreen(
         }
     }
 
+    val geminiActive = settings.aiProviderMode != AiProviderMode.NONE
+
     Box(modifier = Modifier.fillMaxSize()) {
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 104.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            contentPadding = PaddingValues(
+                start = 16.dp,
+                end = 16.dp,
+                top = 12.dp,
+                bottom = if (filtered.isNotEmpty()) 104.dp else 28.dp
+            ),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            // Top bar
+            // Top Header
             item {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -110,7 +125,7 @@ fun HomeScreen(
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = strings.appName,
-                            style = MaterialTheme.typography.headlineMedium,
+                            style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
                             color = MaterialTheme.colorScheme.onBackground,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -118,31 +133,99 @@ fun HomeScreen(
                         Text(
                             text = strings.tagline,
                             style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        IconButton(
-                            onClick = onOpenAiAssistant,
-                            modifier = Modifier.testTag("home_ai_assistant_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.AutoAwesome,
-                                contentDescription = if (strings.language.code == "ur") "AI اسسٹنٹ کھولیں" else "Open AI Assistant",
-                                tint = MaterialTheme.colorScheme.primary
-                            )
-                        }
-                        HeaderToggleControls(
-                            darkMode = settings.darkMode,
-                            languageCode = settings.languageCode,
-                            onToggleTheme = onToggleTheme,
-                            onToggleLanguage = onToggleLanguage
-                        )
-                    }
+                    HeaderToggleControls(
+                        darkMode = settings.darkMode,
+                        languageCode = settings.languageCode,
+                        onToggleTheme = onToggleTheme,
+                        onToggleLanguage = onToggleLanguage
+                    )
                 }
             }
 
-            // Search bar
+            // Unified Gemini AI Online Hero Card
+            item {
+                StudioHeroCard(
+                    onClick = onOpenAiAssistant,
+                    modifier = Modifier.testTag("home_gemini_hero_card")
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = MaterialTheme.colorScheme.primary
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.AutoAwesome,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onPrimary,
+                                    modifier = Modifier
+                                        .padding(9.dp)
+                                        .size(20.dp)
+                                )
+                            }
+                            Column {
+                                Text(
+                                    text = if (isUrdu) "Gemini AI آن لائن تیار" else "Gemini AI Ready",
+                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = if (geminiActive) {
+                                        if (isUrdu) "مکمل رپورٹ، QA اور صفائی فعال" else "Full reports, QA & auto-fix active"
+                                    } else {
+                                        if (isUrdu) "آف لائن موڈ فعال" else "Offline local engine mode"
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = if (geminiActive) StudioTheme.colors.successContainer else MaterialTheme.colorScheme.surfaceVariant,
+                            border = BorderStroke(
+                                1.dp,
+                                (if (geminiActive) StudioTheme.colors.success else MaterialTheme.colorScheme.outline).copy(alpha = 0.35f)
+                            )
+                        ) {
+                            Text(
+                                text = if (geminiActive) (if (isUrdu) "فعال" else "ONLINE") else (if (isUrdu) "آف لائن" else "OFFLINE"),
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold, fontSize = 10.sp),
+                                color = if (geminiActive) StudioTheme.colors.success else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        text = if (isUrdu) {
+                            "کسی بھی فائل کا تفصیلی خلاصہ، خودکار غلطیوں کی اصلاح یا ڈیٹا سوال پوچھنے کے لیے ٹیپ کریں۔ انٹرنیٹ نہ ہو تو لوکل ML انجن خودکار چلتا ہے۔"
+                        } else {
+                            "Tap to ask questions, generate executive reports, or run autonomous fixes. Built-in Gemini runs online with local ML backup."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        lineHeight = 18.sp
+                    )
+                }
+            }
+
+            // Search bar (consistent across Home & Projects)
             item {
                 OutlinedTextField(
                     value = searchQuery,
@@ -152,11 +235,11 @@ fun HomeScreen(
                         Icon(Icons.Outlined.Search, contentDescription = null)
                     },
                     singleLine = true,
-                    shape = RoundedCornerShape(14.dp),
+                    shape = RoundedCornerShape(16.dp),
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedContainerColor = MaterialTheme.colorScheme.surface,
                         unfocusedContainerColor = MaterialTheme.colorScheme.surface,
-                        unfocusedBorderColor = MaterialTheme.colorScheme.outline
+                        unfocusedBorderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.6f)
                     ),
                     modifier = Modifier
                         .fillMaxWidth()
@@ -166,37 +249,72 @@ fun HomeScreen(
 
             if (filtered.isEmpty()) {
                 item {
-                    EmptyStateView(
-                        title = strings.emptyHomeTitle,
-                        subtitle = strings.emptyHomeSubtitle,
-                        actionText = "+ ${strings.newProject}",
-                        onAction = onNewProject,
-                        modifier = Modifier.padding(top = 12.dp)
-                    )
+                    // SINGLE New Project button when empty — no duplicate FAB shown!
+                    StudioCard(contentPadding = PaddingValues(6.dp)) {
+                        EmptyStateView(
+                            title = strings.emptyHomeTitle,
+                            subtitle = strings.emptyHomeSubtitle,
+                            actionText = strings.newProject,
+                            onAction = onNewProject
+                        )
+                    }
                 }
             } else {
-                // Compact overview row
+                // Unified Overview Metric Tiles
                 item {
                     val activeCount = filtered.count { it.status != ProjectStatus.COMPLETED }
                     val doneCount = filtered.count { it.status == ProjectStatus.COMPLETED }
-                    val totalUsd = filtered.sumOf { it.amountUsd }
+                    val avgQuality = filtered.mapNotNull { it.qualityScore.takeIf { q -> q > 0 } }
+                        .takeIf { it.isNotEmpty() }
+                        ?.average()
+                        ?.toInt() ?: 0
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        MiniStatBox("Active", activeCount.toString(), Modifier.weight(1f))
-                        MiniStatBox("Done", doneCount.toString(), Modifier.weight(1f))
-                        MiniStatBox("Value", "$${String.format("%.0f", totalUsd)}", Modifier.weight(1f))
+                        StudioMetricTile(
+                            label = if (isUrdu) "فعال" else "Active",
+                            value = activeCount.toString(),
+                            accent = MaterialTheme.colorScheme.primary,
+                            icon = Icons.Outlined.FolderOpen,
+                            modifier = Modifier.weight(1f)
+                        )
+                        StudioMetricTile(
+                            label = if (isUrdu) "مکمل" else "Completed",
+                            value = doneCount.toString(),
+                            accent = StudioTheme.colors.success,
+                            icon = Icons.Outlined.CheckCircle,
+                            modifier = Modifier.weight(1f)
+                        )
+                        StudioMetricTile(
+                            label = if (isUrdu) "کوالٹی" else "Avg Quality",
+                            value = if (avgQuality > 0) "$avgQuality%" else "--",
+                            accent = StudioTheme.colors.warning,
+                            icon = Icons.Outlined.Insights,
+                            modifier = Modifier.weight(1f)
+                        )
                     }
                 }
 
                 item {
-                    Text(
-                        text = strings.recentProjects,
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onBackground,
-                        modifier = Modifier.padding(top = 4.dp)
-                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 4.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = strings.recentProjects,
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.onBackground
+                        )
+                        Text(
+                            text = "${filtered.size}",
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
                 }
 
                 items(filtered, key = { it.id }) { project ->
@@ -209,31 +327,33 @@ fun HomeScreen(
             }
 
             item {
-                Spacer(Modifier.height(8.dp))
-                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
+                Spacer(Modifier.height(6.dp))
+                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.45f))
                 DeveloperFooter()
             }
         }
 
-        // Primary FAB "+ New Project"
-        ExtendedFloatingActionButton(
-            onClick = onNewProject,
-            icon = { Icon(Icons.Rounded.Add, contentDescription = null) },
-            text = {
-                Text(
-                    strings.newProject,
-                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
-                )
-            },
-            containerColor = MaterialTheme.colorScheme.primary,
-            contentColor = MaterialTheme.colorScheme.onPrimary,
-            shape = RoundedCornerShape(16.dp),
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .padding(bottom = 16.dp)
-                .height(54.dp)
-                .testTag("new_project_fab")
-        )
+        // Single FAB shown ONLY when projects exist (when empty, EmptyStateView holds the single button)
+        if (filtered.isNotEmpty()) {
+            ExtendedFloatingActionButton(
+                onClick = onNewProject,
+                icon = { Icon(Icons.Rounded.Add, contentDescription = null) },
+                text = {
+                    Text(
+                        strings.newProject,
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
+                    )
+                },
+                containerColor = MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary,
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 16.dp)
+                    .height(54.dp)
+                    .testTag("new_project_fab")
+            )
+        }
     }
 
     // Long-press Bottom Sheet
@@ -242,7 +362,7 @@ fun HomeScreen(
             Column(modifier = Modifier.padding(bottom = 24.dp)) {
                 Text(
                     text = proj.clientName,
-                    style = MaterialTheme.typography.titleLarge,
+                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
                     modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)
                 )
                 HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
@@ -318,29 +438,14 @@ fun HomeScreen(
     }
 }
 
-@Composable
-private fun MiniStatBox(label: String, value: String, modifier: Modifier = Modifier) {
-    Surface(
-        modifier = modifier,
-        shape = RoundedCornerShape(14.dp),
-        color = MaterialTheme.colorScheme.surface,
-        tonalElevation = 1.dp,
-        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.6f))
-    ) {
-        Column(modifier = Modifier.padding(12.dp)) {
-            Text(value, style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold), color = MaterialTheme.colorScheme.primary)
-            Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-    }
-}
-
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun ProjectCardItem(
     project: StudioProject,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    footerContent: (@Composable () -> Unit)? = null
 ) {
     val relTime = remember(project.updatedAt) {
         DateUtils.getRelativeTimeSpanString(
@@ -348,6 +453,12 @@ fun ProjectCardItem(
             System.currentTimeMillis(),
             DateUtils.MINUTE_IN_MILLIS
         ).toString()
+    }
+    val accent = when (project.status) {
+        ProjectStatus.COMPLETED -> StudioTheme.colors.success
+        ProjectStatus.IN_PROGRESS -> StudioTheme.colors.warning
+        ProjectStatus.ARCHIVED -> MaterialTheme.colorScheme.primary
+        ProjectStatus.DRAFT -> MaterialTheme.colorScheme.onSurfaceVariant
     }
 
     StudioCard(
@@ -357,75 +468,107 @@ fun ProjectCardItem(
                 onLongClick = onLongClick
             )
             .testTag("project_card_${project.id}"),
-        contentPadding = PaddingValues(16.dp)
+        borderColor = accent.copy(alpha = 0.22f),
+        contentPadding = PaddingValues(15.dp)
     ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Surface(
+                shape = RoundedCornerShape(13.dp),
+                color = accent.copy(alpha = 0.12f)
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Description,
+                    contentDescription = null,
+                    tint = accent,
+                    modifier = Modifier
+                        .padding(10.dp)
+                        .size(22.dp)
+                )
+            }
+
+            Column(modifier = Modifier.weight(1f)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = project.clientName.ifBlank { "Untitled Project" },
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    StatusPill(status = project.status)
+                }
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = project.originalFileName.ifBlank { "No file uploaded yet" },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+
+        Spacer(Modifier.height(10.dp))
+        HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))
+        Spacer(Modifier.height(8.dp))
+
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(
-                text = project.clientName.ifBlank { "Untitled Client" },
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f)
-            )
-            Spacer(Modifier.width(8.dp))
-            StatusPill(status = project.status)
-        }
-        Spacer(Modifier.height(6.dp))
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            if (project.fiverrOrderNo.isNotBlank()) {
-                Text(
-                    text = "Fiverr #${project.fiverrOrderNo}",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Text("•", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                if (project.qualityScore > 0) {
+                    Surface(
+                        shape = RoundedCornerShape(6.dp),
+                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
+                    ) {
+                        Text(
+                            text = "Quality ${project.qualityScore}%",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold, fontSize = 10.sp),
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                        )
+                    }
+                }
+                if (project.aiUsedProvider.isNotBlank() && project.aiUsedProvider != "Offline Template") {
+                    Surface(
+                        shape = RoundedCornerShape(6.dp),
+                        color = StudioTheme.colors.successContainer.copy(alpha = 0.7f)
+                    ) {
+                        Text(
+                            text = "Gemini",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold, fontSize = 10.sp),
+                            color = StudioTheme.colors.success,
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                        )
+                    }
+                }
             }
-            Text(
-                text = "$${String.format("%.0f", project.amountUsd)}",
-                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                color = StudioTheme.colors.success
-            )
-            if (project.qualityScore > 0) {
-                Text("•", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text(
-                    text = "Q:${project.qualityScore}",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.primary
-                )
-            }
-        }
-        Spacer(Modifier.height(8.dp))
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            Icon(
-                Icons.Outlined.Description,
-                contentDescription = null,
-                modifier = Modifier.size(16.dp),
-                tint = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Text(
-                text = project.originalFileName.ifBlank { "No file uploaded yet" },
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f)
-            )
             Text(
                 text = relTime,
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+        }
+
+        if (footerContent != null) {
+            Spacer(Modifier.height(6.dp))
+            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.3f))
+            footerContent()
         }
     }
 }

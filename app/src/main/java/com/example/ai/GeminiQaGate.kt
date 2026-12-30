@@ -30,7 +30,8 @@ import java.util.Locale
 import kotlin.math.abs
 
 private const val QA_TAG = "GeminiQaGate"
-private const val STEP_QA_TIMEOUT_MS = 12_000L
+private const val STEP_QA_TIMEOUT_MS = 22_000L
+private const val STEP_QA_FALLBACK_TIMEOUT_MS = 25_000L
 private const val FINAL_PRIMARY_TIMEOUT_MS = 25_000L
 private const val FINAL_FALLBACK_TIMEOUT_MS = 35_000L
 
@@ -167,7 +168,16 @@ object GeminiQaGate {
             modelName = "gemini-3.5-flash-lite",
             level = ThinkingLevel.MINIMAL,
             schema = stepQaSchema,
-            maxTokens = 2048
+            maxTokens = 4096
+        )
+    }
+
+    private val stepQaFallbackModel by lazy {
+        buildQaModel(
+            modelName = "gemini-4-hydrogen",
+            level = ThinkingLevel.LOW,
+            schema = stepQaSchema,
+            maxTokens = 4096
         )
     }
 
@@ -279,7 +289,17 @@ $sampleRows
 """.trimIndent()
 
             try {
-                val raw = withTimeout(STEP_QA_TIMEOUT_MS) { streamJson(stepQaModel, prompt) }
+                val raw = try {
+                    withTimeout(STEP_QA_TIMEOUT_MS) { streamJson(stepQaModel, prompt) }
+                } catch (e: TimeoutCancellationException) {
+                    currentCoroutineContext().ensureActive()
+                    Log.w(QA_TAG, "Step QA flash-lite timed out; failing over to gemini-4-hydrogen", e)
+                    withTimeout(STEP_QA_FALLBACK_TIMEOUT_MS) { streamJson(stepQaFallbackModel, prompt) }
+                } catch (e: Exception) {
+                    if (!isTransientAiFailure(e)) throw e
+                    Log.w(QA_TAG, "Step QA flash-lite hit transient error; failing over to gemini-4-hydrogen", e)
+                    withTimeout(STEP_QA_FALLBACK_TIMEOUT_MS) { streamJson(stepQaFallbackModel, prompt) }
+                }
                 if (raw.isNotBlank()) {
                     val json = JSONObject(raw)
                     cloudUsed = true
@@ -692,7 +712,7 @@ Optional Extras Included: ML Lab=${output.mlReport != null}, Charts=${output.cha
                     }
                 }
                 if (fixed == 0) frame to null else {
-                    val en = "${tagPrefix}Replaced '${fix.find}' → '${fix.replace}' ($fixed×) in '$colName'"
+                    val en = "${tagPrefix}Replaced '${fix.find}' with '${fix.replace}' ($fixed×) in '$colName'"
                     val ur = "${tagPrefix}کالم '$colName' میں '${fix.find}' کو '${fix.replace}' سے بدلا ($fixed مرتبہ)"
                     frame.copy(rows = rows.map { it.toList() }) to DataChange(
                         worker = worker,
@@ -792,7 +812,7 @@ Optional Extras Included: ML Lab=${output.mlReport != null}, Charts=${output.cha
             buildList {
                 add("${stepResults.size} میں سے $approvedCount سٹیپس منظور ہوئے")
                 if (totalFixes > 0) add("AI نے دورانِ پروسیسنگ $totalFixes غلطیاں خود درست کیں")
-                add("ڈیٹا کوالٹی اسکور: $qualityBefore → $qualityAfter/100")
+                add("ڈیٹا کوالٹی اسکور: $qualityBefore سے $qualityAfter/100")
                 add("کل ${output.changes.count { !it.reverted }} تبدیلیاں لاگو کی گئیں")
                 if (unfixedWarnings > 0) add("$unfixedWarnings وارننگز ابھی باقی ہیں")
             }
@@ -800,7 +820,7 @@ Optional Extras Included: ML Lab=${output.mlReport != null}, Charts=${output.cha
             buildList {
                 add("$approvedCount of ${stepResults.size} pipeline steps verified")
                 if (totalFixes > 0) add("AI auto-fixed $totalFixes issue(s) during step checks")
-                add("Data quality score improved: $qualityBefore → $qualityAfter/100")
+                add("Data quality score improved: $qualityBefore to $qualityAfter/100")
                 add("${output.changes.count { !it.reverted }} active data improvements applied")
                 if (unfixedWarnings > 0) add("$unfixedWarnings warning(s) remain for optional review")
             }

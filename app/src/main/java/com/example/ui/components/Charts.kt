@@ -92,10 +92,11 @@ fun StudioChartCard(
                     val maxY = max(pts.maxOf { it.y }, minY + 1.0)
                     val range = maxY - minY
 
-                    // Subtle gridlines
+                    // Subtle dashed gridlines
+                    val dash = PathEffect.dashPathEffect(floatArrayOf(10f, 8f))
                     for (g in 0..3) {
                         val gy = padT + (h * g / 3f)
-                        drawLine(gridColor, Offset(padL, gy), Offset(size.width - padR, gy), strokeWidth = 1f)
+                        drawLine(gridColor, Offset(padL, gy), Offset(size.width - padR, gy), strokeWidth = 1f, pathEffect = dash)
                     }
 
                     val stepX = w / (pts.size - 1)
@@ -113,8 +114,10 @@ fun StudioChartCard(
                             areaPath.moveTo(off.x, padT + h)
                             areaPath.lineTo(off.x, off.y)
                         } else {
-                            linePath.lineTo(off.x, off.y)
-                            areaPath.lineTo(off.x, off.y)
+                            val prev = coords[idx - 1]
+                            val midX = (prev.x + off.x) / 2f
+                            linePath.cubicTo(midX, prev.y, midX, off.y, off.x, off.y)
+                            areaPath.cubicTo(midX, prev.y, midX, off.y, off.x, off.y)
                         }
                     }
                     areaPath.lineTo(coords.last().x, padT + h)
@@ -123,13 +126,20 @@ fun StudioChartCard(
                     drawPath(
                         areaPath,
                         brush = Brush.verticalGradient(
-                            colors = listOf(colors[0].copy(alpha = 0.28f), colors[0].copy(alpha = 0.02f))
+                            colors = listOf(colors[0].copy(alpha = 0.30f), colors[0].copy(alpha = 0.02f))
                         )
                     )
                     drawPath(linePath, color = colors[0], style = Stroke(width = 5f, cap = StrokeCap.Round))
-                    coords.forEach { off ->
-                        drawCircle(surfaceColor, radius = 7f, center = off)
-                        drawCircle(colors[0], radius = 4.5f, center = off)
+                    val peakIdx = pts.indices.maxByOrNull { pts[it].y } ?: 0
+                    coords.forEachIndexed { idx, off ->
+                        if (idx == peakIdx) {
+                            drawCircle(colors[0].copy(alpha = 0.22f), radius = 14f, center = off)
+                            drawCircle(surfaceColor, radius = 8f, center = off)
+                            drawCircle(colors[0], radius = 5.2f, center = off)
+                        } else {
+                            drawCircle(surfaceColor, radius = 6f, center = off)
+                            drawCircle(colors[0], radius = 3.8f, center = off)
+                        }
                     }
                 }
                 Spacer(Modifier.height(6.dp))

@@ -40,5 +40,15 @@ class MlEngineUnitTest {
         assertNotNull(cl)
         assertEquals(3, cl!!.clusters.size)
         assertEquals(12, cl.clusters.sumOf { it.count })
+
+        assertTrue("Expected >= 8 ML models evaluated, got ${report.modelComparison.size}", report.modelComparison.size >= 8)
+        val rec = report.recommendedModel
+        assertNotNull("Expected #1 recommended model", rec)
+        assertEquals(1, rec!!.rank)
+        assertTrue(rec.isRecommended)
+        assertTrue("Recommended model should have high R², got ${rec.rSquared}", rec.rSquared > 0.85)
+        assertTrue(report.recommendationReasonEn.isNotBlank())
+        assertTrue(report.recommendationReasonUr.isNotBlank())
+        assertTrue(report.datasetSignalsEn.isNotEmpty())
     }
 }

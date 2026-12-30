@@ -96,44 +96,45 @@ object DocxHandler {
 </Relationships>"""
             )
 
-            val body = StringBuilder()
-            body.append(styledParagraph(title, bold = true, sizeHalfPoints = 40, colorHex = "4F46E5"))
+            zip.putNextEntry(ZipEntry("word/document.xml"))
+            val writer = java.io.BufferedWriter(java.io.OutputStreamWriter(zip, Charsets.UTF_8), 64 * 1024)
+            writer.write("""<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>""")
+            writer.write(styledParagraph(title, bold = true, sizeHalfPoints = 40, colorHex = "4F46E5"))
             if (subtitle.isNotBlank()) {
-                body.append(styledParagraph(subtitle, bold = false, sizeHalfPoints = 22, colorHex = "6B7280"))
+                writer.write(styledParagraph(subtitle, bold = false, sizeHalfPoints = 22, colorHex = "6B7280"))
             }
             if (!brandingLine.isNullOrBlank()) {
-                body.append(styledParagraph(brandingLine, bold = true, sizeHalfPoints = 20, colorHex = "10B981"))
+                writer.write(styledParagraph(brandingLine, bold = true, sizeHalfPoints = 20, colorHex = "10B981"))
             }
-            body.append(styledParagraph(" ", bold = false, sizeHalfPoints = 14, colorHex = "111827"))
+            writer.write(styledParagraph(" ", bold = false, sizeHalfPoints = 14, colorHex = "111827"))
 
             for ((heading, text) in sections) {
-                body.append(styledParagraph(heading, bold = true, sizeHalfPoints = 28, colorHex = "111827"))
+                writer.write(styledParagraph(heading, bold = true, sizeHalfPoints = 28, colorHex = "111827"))
                 for (line in text.lines()) {
-                    body.append(styledParagraph(line, bold = false, sizeHalfPoints = 21, colorHex = "1F2937"))
+                    writer.write(styledParagraph(line, bold = false, sizeHalfPoints = 21, colorHex = "1F2937"))
                 }
-                body.append(styledParagraph(" ", bold = false, sizeHalfPoints = 10, colorHex = "111827"))
+                writer.write(styledParagraph(" ", bold = false, sizeHalfPoints = 10, colorHex = "111827"))
             }
 
             if (!tableTitle.isNullOrBlank() && tableColumns.isNotEmpty()) {
-                body.append(styledParagraph(tableTitle, bold = true, sizeHalfPoints = 28, colorHex = "111827"))
-                body.append(buildWordTable(tableColumns, tableRows.take(50)))
+                writer.write(styledParagraph(tableTitle, bold = true, sizeHalfPoints = 28, colorHex = "111827"))
+                val safeRows = if (tableRows.size > 5000) {
+                    writer.write(styledParagraph("Showing first 5,000 of ${tableRows.size} rows inside Word for fast opening. All ${tableRows.size} rows are included in the companion CSV / Excel file.", bold = false, sizeHalfPoints = 18, colorHex = "6B7280"))
+                    tableRows.take(5000)
+                } else {
+                    tableRows
+                }
+                writeWordTableStreaming(writer, tableColumns, safeRows)
             }
 
             if (!brandingLine.isNullOrBlank()) {
-                body.append(styledParagraph(" ", bold = false, sizeHalfPoints = 16, colorHex = "111827"))
-                body.append(styledParagraph(brandingLine, bold = false, sizeHalfPoints = 18, colorHex = "6B7280"))
+                writer.write(styledParagraph(" ", bold = false, sizeHalfPoints = 16, colorHex = "111827"))
+                writer.write(styledParagraph(brandingLine, bold = false, sizeHalfPoints = 18, colorHex = "6B7280"))
             }
 
-            put(
-                "word/document.xml",
-                """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
-  <w:body>
-    $body
-    <w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1080" w:right="1080" w:bottom="1080" w:left="1080"/></w:sectPr>
-  </w:body>
-</w:document>"""
-            )
+            writer.write("""<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1080" w:right="1080" w:bottom="1080" w:left="1080"/></w:sectPr></w:body></w:document>""")
+            writer.flush()
+            zip.closeEntry()
         }
     }
 
@@ -142,9 +143,8 @@ object DocxHandler {
         return """<w:p><w:r><w:rPr>$boldTag<w:color w:val="$colorHex"/><w:sz w:val="$sizeHalfPoints"/><w:szCs w:val="$sizeHalfPoints"/></w:rPr><w:t xml:space="preserve">${xmlEscape(text)}</w:t></w:r></w:p>"""
     }
 
-    private fun buildWordTable(headers: List<String>, rows: List<List<String>>): String {
-        val sb = StringBuilder()
-        sb.append(
+    private fun writeWordTableStreaming(writer: java.io.BufferedWriter, headers: List<String>, rows: List<List<String>>) {
+        writer.write(
             """<w:tbl><w:tblPr><w:tblW w:w="9746" w:type="dxa"/><w:tblBorders>
 <w:top w:val="single" w:sz="4" w:color="E5E7EB"/>
 <w:left w:val="single" w:sz="4" w:color="E5E7EB"/>
@@ -154,21 +154,20 @@ object DocxHandler {
 <w:insideV w:val="single" w:sz="4" w:color="E5E7EB"/>
 </w:tblBorders></w:tblPr>"""
         )
-        sb.append("<w:tr>")
+        writer.write("<w:tr>")
         for (h in headers) {
-            sb.append("""<w:tc><w:tcPr><w:shd w:val="clear" w:color="auto" w:fill="4F46E5"/></w:tcPr>${styledParagraph(h, true, 18, "FFFFFF")}</w:tc>""")
+            writer.write("""<w:tc><w:tcPr><w:shd w:val="clear" w:color="auto" w:fill="4F46E5"/></w:tcPr>${styledParagraph(h, true, 18, "FFFFFF")}</w:tc>""")
         }
-        sb.append("</w:tr>")
+        writer.write("</w:tr>")
         for (row in rows) {
-            sb.append("<w:tr>")
+            writer.write("<w:tr>")
             for (i in headers.indices) {
-                val cell = row.getOrNull(i).orEmpty()
-                sb.append("""<w:tc>${styledParagraph(cell, false, 18, "111827")}</w:tc>""")
+                val cell = if (i < row.size) row[i] else ""
+                writer.write("""<w:tc>${styledParagraph(cell, false, 18, "111827")}</w:tc>""")
             }
-            sb.append("</w:tr>")
+            writer.write("</w:tr>")
         }
-        sb.append("</w:tbl>")
-        return sb.toString()
+        writer.write("</w:tbl>")
     }
 
     private fun xmlEscape(text: String): String =

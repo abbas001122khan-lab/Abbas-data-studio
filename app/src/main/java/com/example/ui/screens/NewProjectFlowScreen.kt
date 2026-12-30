@@ -227,7 +227,8 @@ fun NewProjectFlowScreen(
 
                             Spacer(Modifier.height(4.dp))
                             PrimaryActionButton(
-                                text = "${strings.continueBtn} →",
+                                text = strings.continueBtn,
+                                icon = Icons.AutoMirrored.Filled.ArrowForward,
                                 enabled = clientName.isNotBlank(),
                                 onClick = {
                                     onSaveClientDetails(
@@ -250,6 +251,8 @@ fun NewProjectFlowScreen(
                                     arrayOf(
                                         "text/csv",
                                         "text/comma-separated-values",
+                                        "text/plain",
+                                        "application/pdf",
                                         "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                                         "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
                                         "application/octet-stream",
@@ -331,7 +334,8 @@ fun NewProjectFlowScreen(
                     if (project.originalFileName.isNotBlank()) {
                         item {
                             PrimaryActionButton(
-                                text = "${strings.continueBtn} →",
+                                text = strings.continueBtn,
+                                icon = Icons.AutoMirrored.Filled.ArrowForward,
                                 onClick = { onGoToStep(WorkflowStep.NEW_SUMMARY) },
                                 testTag = "step2_continue_button"
                             )
@@ -400,31 +404,7 @@ fun NewProjectFlowScreen(
                             }
                         }
 
-                        // Suggested Price card
-                        item {
-                            StudioCard(
-                                containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
-                                borderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)
-                            ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Column {
-                                        Text(strings.suggestedPrice, style = MaterialTheme.typography.labelMedium)
-                                        Text(
-                                            "$${summary.suggestedPriceUsd}",
-                                            style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
-                                            color = MaterialTheme.colorScheme.primary
-                                        )
-                                    }
-                                    TextButton(onClick = { onApplySuggestedPrice(summary.suggestedPriceUsd) }) {
-                                        Text(strings.applySuggestedPrice, fontWeight = FontWeight.Bold)
-                                    }
-                                }
-                            }
-                        }
+                        // Columns & inferred types (dollar price suggestion removed per user preference)
 
                         // Columns & inferred types
                         item {
@@ -479,7 +459,8 @@ fun NewProjectFlowScreen(
 
                     item {
                         PrimaryActionButton(
-                            text = "${strings.continueBtn} →",
+                            text = strings.continueBtn,
+                            icon = Icons.AutoMirrored.Filled.ArrowForward,
                             onClick = { onGoToStep(WorkflowStep.NEW_INSTRUCTIONS) },
                             testTag = "step3_continue_button"
                         )
@@ -541,7 +522,7 @@ fun NewProjectFlowScreen(
 
                     item {
                         PrimaryActionButton(
-                            text = "${strings.continueToCustomize} →",
+                            text = strings.continueToCustomize,
                             icon = Icons.AutoMirrored.Filled.ArrowForward,
                             onClick = { onGoToStep(WorkflowStep.CUSTOMIZE) },
                             testTag = "step4_continue_button"

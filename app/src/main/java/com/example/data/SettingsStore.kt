@@ -5,6 +5,7 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.model.AiProviderMode
@@ -32,6 +33,7 @@ class SettingsStore(private val context: Context) {
         val MY_NAME = stringPreferencesKey("my_name")
         val MY_LOGO_URI = stringPreferencesKey("my_logo_uri")
         val MY_PICTURE_URI = stringPreferencesKey("my_picture_uri")
+        val FONT_SCALE = floatPreferencesKey("font_scale")
     }
 
     val settingsFlow: Flow<AppSettings> = context.studioDataStore.data.map { prefs ->
@@ -52,7 +54,8 @@ class SettingsStore(private val context: Context) {
             claudeConnected = prefs[Keys.CLAUDE_CONNECTED] ?: false,
             myName = prefs[Keys.MY_NAME] ?: "Qari Muhammad Abbas",
             myLogoUri = prefs[Keys.MY_LOGO_URI] ?: "",
-            myPictureUri = prefs[Keys.MY_PICTURE_URI] ?: ""
+            myPictureUri = prefs[Keys.MY_PICTURE_URI] ?: "",
+            fontScale = (prefs[Keys.FONT_SCALE] ?: 1.0f).coerceIn(0.85f, 1.35f)
         )
     }
 
@@ -75,7 +78,8 @@ class SettingsStore(private val context: Context) {
                 claudeConnected = prefs[Keys.CLAUDE_CONNECTED] ?: false,
                 myName = prefs[Keys.MY_NAME] ?: "Qari Muhammad Abbas",
                 myLogoUri = prefs[Keys.MY_LOGO_URI] ?: "",
-                myPictureUri = prefs[Keys.MY_PICTURE_URI] ?: ""
+                myPictureUri = prefs[Keys.MY_PICTURE_URI] ?: "",
+                fontScale = (prefs[Keys.FONT_SCALE] ?: 1.0f).coerceIn(0.85f, 1.35f)
             )
             val next = transform(current)
             prefs[Keys.DARK_MODE] = next.darkMode
@@ -93,6 +97,7 @@ class SettingsStore(private val context: Context) {
             prefs[Keys.MY_NAME] = next.myName
             prefs[Keys.MY_LOGO_URI] = next.myLogoUri
             prefs[Keys.MY_PICTURE_URI] = next.myPictureUri
+            prefs[Keys.FONT_SCALE] = next.fontScale.coerceIn(0.85f, 1.35f)
         }
     }
 }

@@ -19,10 +19,13 @@ import androidx.core.content.res.ResourcesCompat
 import com.example.R
 import com.example.data.parsers.CsvParser
 import com.example.data.parsers.DocxHandler
+import com.example.data.parsers.ExcelHeaderTheme
+import com.example.data.parsers.StyledExcelSheet
 import com.example.data.parsers.XlsxParser
 import com.example.model.AppSettings
 import com.example.model.ChartSpec
 import com.example.model.ChartType
+import com.example.model.DashboardTemplateEngine
 import com.example.model.DataFrame
 import com.example.model.ExportConfig
 import com.example.model.ExportMode
@@ -141,56 +144,20 @@ object ExportManager {
             val file = File(exportDir, "$baseName.${format.extension}")
             when (format) {
                 OutputFormat.CSV -> {
-                    file.writeText(CsvParser.write(output.afterFrame), Charsets.UTF_8)
+                    CsvParser.writeToFile(file, output.afterFrame)
                 }
                 OutputFormat.EXCEL -> {
-                    val summaryRows = mutableListOf<List<String>>()
-                    summaryRows.add(listOf("Report Title", reportTitle))
-                    summaryRows.add(listOf("Client / Subject", project.clientName))
-                    if (config.includeOrderNumber && project.fiverrOrderNo.isNotBlank()) {
-                        summaryRows.add(listOf("Reference #", project.fiverrOrderNo))
-                    }
-                    summaryRows.add(listOf("Domain", output.analysis?.domain ?: project.domain))
-                    summaryRows.add(listOf("Rows (Before -> After)", "${output.beforeFrame.rowCount} -> ${output.afterFrame.rowCount}"))
-                    summaryRows.add(listOf("Columns", output.afterFrame.colCount.toString()))
-                    if (authorLine != null) {
-                        summaryRows.add(listOf("Prepared By", authorLine))
-                    }
-                    output.stats.forEach { s ->
-                        summaryRows.add(
-                            listOf(
-                                "Stats: ${s.column}",
-                                "Sum=${ValueParsers.formatExact(s.sum)}, Mean=${ValueParsers.formatExact(s.mean)}, Median=${ValueParsers.formatExact(s.median)}, Min=${ValueParsers.formatExact(s.min)}, Max=${ValueParsers.formatExact(s.max)}"
-                            )
-                        )
-                    }
-                    val summaryDf = DataFrame(listOf("Metric", "Value"), summaryRows, "Summary")
-                    val changesDf = DataFrame(
-                        listOf("Stage", "Category", "Description"),
-                        activeChanges.map {
-                            listOf(
-                                friendlyStageLabel(it.worker),
-                                it.type.replace('_', ' '),
-                                cleanChangeText(it.descriptionEn)
-                            )
-                        },
-                        "Change Log"
+                    val excelSheets = buildExecutiveExcelSheets(
+                        reportTitle = reportTitle,
+                        subtitle = subtitle,
+                        authorLine = authorLine,
+                        project = project,
+                        output = output,
+                        activeChanges = activeChanges,
+                        config = config,
+                        cleanChangeText = cleanChangeText
                     )
-                    val sheets = mutableListOf(
-                        "Cleaned Data" to output.afterFrame,
-                        "Summary" to summaryDf,
-                        "Change Log" to changesDf
-                    )
-                    if (project.includeMlLab) {
-                        output.mlReport?.let { ml ->
-                            val mlRows = buildMlRows(ml)
-                            if (mlRows.isNotEmpty()) {
-                                val sheetName = if (config.whiteLabelClean) "Advanced Analytics" else "ML Insights"
-                                sheets.add(sheetName to DataFrame(listOf("Model / Metric", "Finding"), mlRows, sheetName))
-                            }
-                        }
-                    }
-                    XlsxParser.writeWorkbook(file, sheets)
+                    XlsxParser.writeExecutiveWorkbook(file, excelSheets)
                 }
                 OutputFormat.WORD -> {
                     val sections = mutableListOf<Pair<String, String>>()
@@ -225,15 +192,22 @@ object ExportManager {
                     } else "No modifications logged."
                     sections.add("Revision & Processing Log (${activeChanges.size})" to changesText)
 
+                    val exportCols = if (config.fullDataExport) output.afterFrame.columns else output.afterFrame.columns.take(6)
+                    val exportRows = if (config.fullDataExport) output.afterFrame.rows else output.afterFrame.rows.take(40).map { it.take(6) }
+                    val wordTableTitle = if (config.fullDataExport) {
+                        "Complete Analyzed Dataset (${exportRows.size} of ${output.afterFrame.rowCount} rows)"
+                    } else {
+                        "Cleaned Data Preview (${exportRows.size} of ${output.afterFrame.rowCount} rows)"
+                    }
                     DocxHandler.writeReport(
                         outputFile = file,
                         title = reportTitle,
                         subtitle = subtitle,
                         brandingLine = authorLine,
                         sections = sections,
-                        tableTitle = "Cleaned Data Preview (Top 25 Rows)",
-                        tableColumns = output.afterFrame.columns.take(6),
-                        tableRows = output.afterFrame.rows.take(25).map { it.take(6) }
+                        tableTitle = wordTableTitle,
+                        tableColumns = exportCols,
+                        tableRows = exportRows
                     )
                 }
                 OutputFormat.PDF -> {
@@ -249,7 +223,8 @@ object ExportManager {
                         reportTitle = reportTitle,
                         reportSubtitle = subtitle,
                         brandingLine = authorLine,
-                        whiteLabelClean = config.whiteLabelClean
+                        whiteLabelClean = config.whiteLabelClean,
+                        fullDataExport = config.fullDataExport
                     )
                 }
             }
@@ -261,6 +236,23 @@ object ExportManager {
                         fileName = file.name,
                         sizeBytes = file.length(),
                         stepLabel = "Complete Package"
+                    )
+                )
+            }
+        }
+        // Big-data safeguard: if user requested PDF/Word only on >2,000 rows (e.g. 100k–200k rows),
+        // automatically attach a full streaming CSV so ZERO rows are ever lost!
+        if (config.fullDataExport && output.afterFrame.rowCount > 2000 && OutputFormat.CSV !in chosenFormats && OutputFormat.EXCEL !in chosenFormats) {
+            val fullCsv = File(exportDir, "${baseName}_COMPLETE_ALL_${output.afterFrame.rowCount}_ROWS.csv")
+            CsvParser.writeToFile(fullCsv, output.afterFrame)
+            if (fullCsv.exists()) {
+                results.add(
+                    ExportedFileInfo(
+                        format = OutputFormat.CSV,
+                        filePath = fullCsv.absolutePath,
+                        fileName = fullCsv.name,
+                        sizeBytes = fullCsv.length(),
+                        stepLabel = "Full Dataset (${output.afterFrame.rowCount} rows)"
                     )
                 )
             }
@@ -300,7 +292,7 @@ object ExportManager {
             targets.forEach { fmt ->
                 val f = File(exportDir, "${baseName}_${stepNum}_${slug}.${fmt.extension}")
                 when (fmt) {
-                    OutputFormat.CSV -> f.writeText(CsvParser.write(frame), Charsets.UTF_8)
+                    OutputFormat.CSV -> CsvParser.writeToFile(f, frame)
                     OutputFormat.EXCEL -> XlsxParser.writeWorkbook(f, listOf(label.take(30) to frame))
                     OutputFormat.WORD -> DocxHandler.writeReport(
                         outputFile = f,
@@ -308,9 +300,9 @@ object ExportManager {
                         subtitle = subtitle,
                         brandingLine = authorLine,
                         sections = listOf("Overview" to "${frame.rowCount} rows × ${frame.colCount} columns."),
-                        tableTitle = label,
-                        tableColumns = frame.columns.take(6),
-                        tableRows = frame.rows.take(40).map { it.take(6) }
+                        tableTitle = if (config.fullDataExport) "$label (All ${frame.rowCount} rows)" else "$label (Preview)",
+                        tableColumns = if (config.fullDataExport) frame.columns else frame.columns.take(6),
+                        tableRows = if (config.fullDataExport) frame.rows else frame.rows.take(40).map { it.take(6) }
                     )
                     OutputFormat.PDF -> {
                         val stepOut = output.copy(
@@ -333,7 +325,8 @@ object ExportManager {
                             reportTitle = "$reportTitle — $label",
                             reportSubtitle = subtitle,
                             brandingLine = authorLine,
-                            whiteLabelClean = config.whiteLabelClean
+                            whiteLabelClean = config.whiteLabelClean,
+                            fullDataExport = config.fullDataExport
                         )
                     }
                 }
@@ -485,16 +478,283 @@ object ExportManager {
         return results
     }
 
+    private fun buildExecutiveExcelSheets(
+        reportTitle: String,
+        subtitle: String,
+        authorLine: String?,
+        project: StudioProject,
+        output: PipelineOutput,
+        activeChanges: List<com.example.model.DataChange>,
+        config: ExportConfig,
+        cleanChangeText: (String) -> String
+    ): List<StyledExcelSheet> {
+        val sheets = mutableListOf<StyledExcelSheet>()
+        val isPowerBi = project.dashboardTemplateName.equals("POWER_BI", ignoreCase = true)
+
+        // 1. Executive Summary sheet
+        val summaryRows = mutableListOf<List<String>>()
+        summaryRows.add(listOf("Report Title", reportTitle, "Active Deliverable"))
+        summaryRows.add(listOf("Client / Subject", project.clientName.ifBlank { "Client" }, "Verified"))
+        if (config.includeOrderNumber && project.fiverrOrderNo.isNotBlank()) {
+            summaryRows.add(listOf("Reference #", project.fiverrOrderNo, "Order Tracking"))
+        }
+        summaryRows.add(listOf("Detected Domain", output.analysis?.domain ?: project.domain, "Auto-Detected"))
+        summaryRows.add(listOf("Rows (Before to After)", "${output.beforeFrame.rowCount} to ${output.afterFrame.rowCount}", "Cleaned"))
+        summaryRows.add(listOf("Columns", output.afterFrame.colCount.toString(), "Structured"))
+        summaryRows.add(listOf("Data Quality Score", "${project.qualityScore}%", if (project.qualityScore >= 85) "PASS" else "Reviewed"))
+        summaryRows.add(listOf("Changes Applied", activeChanges.size.toString(), "Audited"))
+        if (authorLine != null) {
+            summaryRows.add(listOf("Prepared By", authorLine, "Analyst"))
+        }
+        output.analysis?.let { a ->
+            if (a.bestPerformer.isNotBlank()) summaryRows.add(listOf("Top Performer", a.bestPerformer, "Insight"))
+            if (a.trendDirection.isNotBlank()) summaryRows.add(listOf("Trend Direction", a.trendDirection, "Trend"))
+        }
+        if (project.includeMlLab) {
+            output.mlReport?.recommendedModel?.let { rec ->
+                summaryRows.add(
+                    listOf(
+                        "Best ML Model",
+                        "${rec.modelType.label} (R2=${String.format(Locale.ROOT, "%.2f", rec.rSquared)})",
+                        "RECOMMENDED"
+                    )
+                )
+            }
+        }
+        if (project.includeAiSummary && project.aiNarrative.isNotBlank()) {
+            val brief = cleanChangeText(project.aiNarrative)
+                .replace(Regex("\\s+"), " ")
+                .take(280)
+            summaryRows.add(listOf("Executive Brief", brief, "Summary"))
+        }
+        sheets.add(
+            StyledExcelSheet(
+                name = "Executive Summary",
+                frame = DataFrame(listOf("Metric", "Value", "Status"), summaryRows, "Executive Summary"),
+                headerTheme = if (isPowerBi) ExcelHeaderTheme.CHARCOAL else ExcelHeaderTheme.NAVY,
+                titleBanner = reportTitle,
+                subtitleBanner = subtitle,
+                enableAutoFilter = false,
+                enableFreezeHeader = true,
+                addTotalsRow = false
+            )
+        )
+
+        // 2. Cleaned Data sheet (with full formatting, freeze panes, auto-filter, live Totals row)
+        sheets.add(
+            StyledExcelSheet(
+                name = "Cleaned Data",
+                frame = output.afterFrame,
+                headerTheme = ExcelHeaderTheme.NAVY,
+                enableAutoFilter = output.afterFrame.columns.isNotEmpty() && output.afterFrame.rowCount > 0,
+                enableFreezeHeader = true,
+                addTotalsRow = output.afterFrame.rowCount in 2..50_000,
+                enableConditionalFormatting = true
+            )
+        )
+
+        // 3. Pivot Summary sheet (Top Category x Primary Numeric Metric with Count, Sum, Avg, Share %)
+        val pivotDf = buildPivotSummaryFrame(output.afterFrame)
+        if (pivotDf != null) {
+            sheets.add(
+                StyledExcelSheet(
+                    name = "Pivot Summary",
+                    frame = pivotDf,
+                    headerTheme = if (isPowerBi) ExcelHeaderTheme.TEAL else ExcelHeaderTheme.INDIGO,
+                    titleBanner = "Pivot Analysis — ${pivotDf.sheetName}",
+                    subtitleBanner = "Grouped totals, averages, record counts, and share percentages",
+                    enableAutoFilter = true,
+                    enableFreezeHeader = true,
+                    addTotalsRow = true,
+                    enableConditionalFormatting = true
+                )
+            )
+        }
+
+        // 4. Proper Numeric Statistics sheet
+        if (output.stats.isNotEmpty()) {
+            val statsDf = DataFrame(
+                listOf("Column", "Count", "Sum", "Mean", "Median", "Min", "Max", "Std Dev"),
+                output.stats.map { s ->
+                    listOf(
+                        s.column,
+                        s.count.toString(),
+                        ValueParsers.formatExact(s.sum),
+                        ValueParsers.formatExact(s.mean),
+                        ValueParsers.formatExact(s.median),
+                        ValueParsers.formatExact(s.min),
+                        ValueParsers.formatExact(s.max),
+                        ValueParsers.formatExact(s.stdDev)
+                    )
+                },
+                "Statistics"
+            )
+            sheets.add(
+                StyledExcelSheet(
+                    name = "Statistics",
+                    frame = statsDf,
+                    headerTheme = ExcelHeaderTheme.TEAL,
+                    titleBanner = "Descriptive Statistics",
+                    subtitleBanner = "Computed across all cleaned numeric variables",
+                    enableAutoFilter = true,
+                    enableFreezeHeader = true,
+                    addTotalsRow = false
+                )
+            )
+        }
+
+        // 5. ML Model Comparison Tournament sheet
+        if (project.includeMlLab) {
+            output.mlReport?.let { ml ->
+                if (ml.modelComparison.isNotEmpty()) {
+                    val sheetTitle = if (config.whiteLabelClean) "Predictive Models" else "ML Model Comparison"
+                    val modelDf = DataFrame(
+                        listOf("Rank", "Model", "Category", "Target", "Test R2", "Fit %", "RMSE", "MAE", "Status", "Best For"),
+                        ml.modelComparison.map { m ->
+                            listOf(
+                                m.rank.toString(),
+                                m.modelType.label,
+                                m.modelType.family,
+                                m.targetColumn,
+                                String.format(Locale.ROOT, "%.3f", m.rSquared),
+                                "${m.accuracyPercent}%",
+                                ValueParsers.formatExact(m.rmse),
+                                ValueParsers.formatExact(m.mae),
+                                if (m.isRecommended) "RECOMMENDED" else "Evaluated",
+                                m.bestForEn
+                            )
+                        },
+                        sheetTitle
+                    )
+                    sheets.add(
+                        StyledExcelSheet(
+                            name = sheetTitle,
+                            frame = modelDf,
+                            headerTheme = ExcelHeaderTheme.CHARCOAL,
+                            titleBanner = "$sheetTitle — 80/20 Holdout Evaluation",
+                            subtitleBanner = ml.recommendationReasonEn.ifBlank { "Ranked by Test R2 and RMSE accuracy" },
+                            enableAutoFilter = true,
+                            enableFreezeHeader = true,
+                            addTotalsRow = false
+                        )
+                    )
+                }
+
+                val mlRows = buildMlRows(ml)
+                if (mlRows.isNotEmpty()) {
+                    val sheetName = if (config.whiteLabelClean) "Advanced Analytics" else "ML Insights"
+                    sheets.add(
+                        StyledExcelSheet(
+                            name = sheetName,
+                            frame = DataFrame(listOf("Model / Metric", "Finding"), mlRows, sheetName),
+                            headerTheme = ExcelHeaderTheme.INDIGO,
+                            titleBanner = "$sheetName & Key Drivers",
+                            subtitleBanner = "Correlations, segments, anomalies, and column profiling",
+                            enableAutoFilter = true,
+                            enableFreezeHeader = true
+                        )
+                    )
+                }
+            }
+        }
+
+        // 6. Audit / Change Log sheet
+        if (activeChanges.isNotEmpty()) {
+            val changesDf = DataFrame(
+                listOf("Stage", "Category", "Description"),
+                activeChanges.map {
+                    listOf(
+                        friendlyStageLabel(it.worker),
+                        it.type.replace('_', ' '),
+                        cleanChangeText(it.descriptionEn)
+                    )
+                },
+                "Change Log"
+            )
+            sheets.add(
+                StyledExcelSheet(
+                    name = "Change Log",
+                    frame = changesDf,
+                    headerTheme = ExcelHeaderTheme.CHARCOAL,
+                    titleBanner = "Quality & Revision Log",
+                    subtitleBanner = "${activeChanges.size} verified modifications applied",
+                    enableAutoFilter = true,
+                    enableFreezeHeader = true
+                )
+            )
+        }
+        return sheets
+    }
+
+    private fun buildPivotSummaryFrame(frame: DataFrame): DataFrame? {
+        if (frame.columns.size < 2 || frame.rows.size < 3) return null
+        val sample = frame.rows.take(400)
+        val catIdx = frame.columns.indices.firstOrNull { cIdx ->
+            val vals = sample.mapNotNull { it.getOrNull(cIdx)?.trim()?.takeIf(String::isNotEmpty) }
+            if (vals.isEmpty()) return@firstOrNull false
+            val numericCount = vals.count { ValueParsers.parseNumber(it) != null }
+            val uniqueCount = vals.toSet().size
+            numericCount < vals.size * 0.4 && uniqueCount in 2..25
+        } ?: return null
+
+        val numIdx = frame.columns.indices.firstOrNull { cIdx ->
+            if (cIdx == catIdx) return@firstOrNull false
+            val vals = sample.mapNotNull { it.getOrNull(cIdx)?.trim()?.takeIf(String::isNotEmpty) }
+            vals.isNotEmpty() && vals.count { ValueParsers.parseNumber(it) != null } >= vals.size * 0.65
+        } ?: return null
+
+        val catCol = frame.columns[catIdx]
+        val numCol = frame.columns[numIdx]
+        val grouped = linkedMapOf<String, Pair<Int, Double>>()
+        var grandTotal = 0.0
+        for (row in frame.rows) {
+            val key = row.getOrNull(catIdx)?.trim()?.takeIf(String::isNotEmpty) ?: "Other"
+            val v = ValueParsers.parseNumber(row.getOrNull(numIdx).orEmpty()) ?: continue
+            val prev = grouped[key] ?: (0 to 0.0)
+            grouped[key] = (prev.first + 1) to (prev.second + v)
+            grandTotal += v
+        }
+        if (grouped.size < 2 || grandTotal == 0.0) return null
+
+        val sorted = grouped.entries.sortedByDescending { it.value.second }.take(25)
+        val rows = sorted.map { (cat, pair) ->
+            val (cnt, sum) = pair
+            val avg = sum / cnt.coerceAtLeast(1)
+            val share = (sum / grandTotal) * 100.0
+            listOf(
+                cat,
+                cnt.toString(),
+                ValueParsers.formatExact(sum),
+                ValueParsers.formatExact(avg),
+                String.format(Locale.ROOT, "%.1f%%", share)
+            )
+        }
+        return DataFrame(
+            columns = listOf(catCol, "Records", "Total $numCol", "Avg $numCol", "Share %"),
+            rows = rows,
+            sheetName = "$numCol by $catCol"
+        )
+    }
+
     private fun buildMlRows(ml: com.example.workers.MlLabReport): List<List<String>> = buildList {
+        ml.recommendedModel?.let { rec ->
+            add(listOf("RECOMMENDED MODEL", "${rec.modelType.label} | R2=${String.format(Locale.ROOT, "%.3f", rec.rSquared)} | RMSE=${ValueParsers.formatCompact(rec.rmse)} | ${ml.recommendationReasonEn}"))
+        }
         ml.executiveTakeawaysEn.forEach { add(listOf("Insight", it)) }
+        ml.modelComparison.forEach { m ->
+            add(listOf("#${m.rank} ${m.modelType.label}", "Target=${m.targetColumn} | Test R2=${String.format(Locale.ROOT, "%.3f", m.rSquared)} | RMSE=${ValueParsers.formatCompact(m.rmse)} | MAE=${ValueParsers.formatCompact(m.mae)}"))
+        }
+        ml.columnProfiles.forEach { cp ->
+            add(listOf("Cell Type: ${cp.columnName}", "${cp.semanticType.label} (${(cp.confidence * 100).toInt()}% confidence, ${cp.uniqueCount} unique)"))
+        }
         ml.regression?.let { r ->
-            add(listOf("Linear Regression", "${r.featureColumn} -> ${r.targetColumn} (R²=${String.format(Locale.ROOT, "%.2f", r.rSquared)}, RMSE=${ValueParsers.formatCompact(r.rmse)})"))
+            add(listOf("Linear Regression", "${r.featureColumn} -> ${r.targetColumn} (R2=${String.format(Locale.ROOT, "%.2f", r.rSquared)}, RMSE=${ValueParsers.formatCompact(r.rmse)})"))
         }
         ml.correlations.forEach { c ->
             add(listOf("Correlation", "${c.colA} vs ${c.colB}: r=${String.format(Locale.ROOT, "%.2f", c.r)} (${c.strength})"))
         }
         ml.clustering?.clusters?.forEach { seg ->
-            add(listOf("Segment", "${seg.label}: ${seg.count} records (${String.format(Locale.ROOT, "%.0f%%", seg.sharePercent)}) — ${seg.centroidSummary}"))
+            add(listOf("Segment", "${seg.label}: ${seg.count} records (${String.format(Locale.ROOT, "%.0f%%", seg.sharePercent)}) - ${seg.centroidSummary}"))
         }
         ml.anomalies.forEach { an ->
             add(listOf("Outlier", "Row ${an.rowNumber} | ${an.column} = ${an.value} (Z=${String.format(Locale.ROOT, "%+.1f", an.zScore)})"))
@@ -516,9 +776,17 @@ object ExportManager {
     private fun scrubInternalTags(text: String): String =
         text.replace(Regex("\\[AI Data Scientist\\]\\s*", RegexOption.IGNORE_CASE), "")
             .replace(Regex("\\bBuilt-in Gemini AI\\b", RegexOption.IGNORE_CASE), "Quality Verification")
-            .replace(Regex("\\bAbbas Data Studio\\b", RegexOption.IGNORE_CASE), "")
+            .replace(Regex("\\bAbbasi? Data Studio\\b", RegexOption.IGNORE_CASE), "")
             .replace(Regex("\\bGemini\\b", RegexOption.IGNORE_CASE), "Analytical Review")
             .replace(Regex("\\bworker(s)?\\b", RegexOption.IGNORE_CASE), "processing step$1")
+            .replace("\u2192", " to ")
+            .replace("\u2194", " vs ")
+            .replace("\u2713", "")
+            .replace("\u26A0", "")
+            .replace("\u2605", "")
+            .replace("\u2265", ">=")
+            .replace("\u2248", "~")
+            .replace(Regex(" {2,}"), " ")
             .trim()
 
     fun copyExportToUri(context: Context, sourcePath: String, destinationUri: Uri): Boolean {
@@ -590,7 +858,8 @@ object ExportManager {
         reportTitle: String,
         reportSubtitle: String,
         brandingLine: String?,
-        whiteLabelClean: Boolean
+        whiteLabelClean: Boolean,
+        fullDataExport: Boolean = true
     ) {
         val isUrdu = project.reportLanguage == "ur"
         val bodyTypeface: Typeface = if (isUrdu) {
@@ -599,10 +868,12 @@ object ExportManager {
             ResourcesCompat.getFont(context, R.font.inter) ?: Typeface.DEFAULT
         }
 
-        val pageWidth = 595 // A4 portrait @ 72dpi
-        val pageHeight = 842
-        val margin = 38f
-        val contentWidth = pageWidth - margin * 2
+        val portraitWidth = 595 // A4 portrait @ 72dpi
+        val portraitHeight = 842
+        var pageWidth = portraitWidth
+        var pageHeight = portraitHeight
+        val margin = 34f
+        var contentWidth = pageWidth - margin * 2
         val dateStr = SimpleDateFormat("yyyy-MM-dd", Locale.ROOT).format(Date())
 
         val pdf = PdfDocument()
@@ -633,7 +904,7 @@ object ExportManager {
                 textSize = 8.5f
                 typeface = Typeface.create(bodyTypeface, Typeface.BOLD)
             }
-            canvas.drawText(reportTitle.take(48), margin, 26f, hdrPaint)
+            canvas.drawText(reportTitle.take(64), margin, 26f, hdrPaint)
             val dateP = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = Color.parseColor("#9CA3AF")
                 textSize = 8f
@@ -645,10 +916,13 @@ object ExportManager {
             canvas.drawLine(margin, 32f, pageWidth - margin, 32f, rule)
         }
 
-        fun newPage() {
+        fun newPage(landscape: Boolean = false) {
             drawPageFooter()
             pdf.finishPage(page)
             pageNum++
+            pageWidth = if (landscape) portraitHeight else portraitWidth
+            pageHeight = if (landscape) portraitWidth else portraitHeight
+            contentWidth = pageWidth - margin * 2
             page = pdf.startPage(PdfDocument.PageInfo.Builder(pageWidth, pageHeight, pageNum).create())
             canvas = page.canvas
             drawRunningHeader()
@@ -659,64 +933,47 @@ object ExportManager {
             if (y + needed > pageHeight - 44f) newPage()
         }
 
-        // === PAGE 1: Executive Cover Header Banner ===
-        val headerBannerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#4338CA") }
-        canvas.drawRoundRect(RectF(margin, y, pageWidth - margin, y + 104f), 14f, 14f, headerBannerPaint)
-        // Emerald bottom accent strip
-        val accentStrip = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#10B981") }
-        canvas.drawRoundRect(RectF(margin + 18f, y + 90f, margin + 128f, y + 94f), 2f, 2f, accentStrip)
-
-        val titlePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.WHITE
-            textSize = 19f
-            typeface = Typeface.create(bodyTypeface, Typeface.BOLD)
-        }
-        val subtitlePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#E0E7FF")
-            textSize = 10f
-            typeface = bodyTypeface
-        }
-        canvas.drawText(reportTitle.take(40), margin + 18f, y + 36f, titlePaint)
-        canvas.drawText(
-            reportSubtitle.take(72),
-            margin + 18f,
-            y + 58f,
-            subtitlePaint
+        val dashSnapshot = DashboardTemplateEngine.buildSnapshot(
+            frame = output.afterFrame,
+            analysis = output.analysis,
+            stats = output.stats,
+            charts = output.charts,
+            qualityScoreOverride = project.qualityScore,
+            savedTemplateName = project.dashboardTemplateName,
+            mlReport = output.mlReport
         )
-        if (brandingLine != null) {
-            canvas.drawText(brandingLine.take(64), margin + 18f, y + 76f, subtitlePaint)
-        }
-        if (project.branding.includeMyLogo && settings.myLogoUri.isNotBlank()) {
-            loadBitmapFromUri(context, settings.myLogoUri)?.let { bmp ->
-                canvas.drawBitmap(bmp, null, RectF(pageWidth - margin - 62f, y + 22f, pageWidth - margin - 16f, y + 68f), null)
-                bmp.recycle()
-            }
-        }
-        y += 120f
+        val tpl = dashSnapshot.template
+        val tplPrimaryInt = runCatching { Color.parseColor(tpl.primaryHex) }.getOrDefault(Color.parseColor("#4338CA"))
+        val tplHeaderInt = runCatching { Color.parseColor(tpl.headerBgHex) }.getOrDefault(Color.parseColor("#1E293B"))
+        val tplChartColors = tpl.chartPaletteHex.map { hex -> runCatching { Color.parseColor(hex) }.getOrDefault(tplPrimaryInt) }
 
-        // 4 Executive Overview Cards (always shown cleanly)
-        val qualityBefore = ValueParsers.buildDataSummary(output.beforeFrame).qualityScore
-        val qualityAfter = project.qualityScore.takeIf { it > 0 } ?: ValueParsers.buildDataSummary(output.afterFrame).qualityScore
-        val overviewItems = listOf(
-            Triple(if (isUrdu) "قطاریں (Rows)" else "Rows", "${output.beforeFrame.rowCount} → ${output.afterFrame.rowCount}", "#4338CA"),
-            Triple(if (isUrdu) "کالمز (Cols)" else "Columns", "${output.afterFrame.colCount}", "#4338CA"),
-            Triple(if (isUrdu) "کوالٹی اسکور" else "Quality Score", "$qualityBefore → $qualityAfter/100", "#059669"),
-            Triple(if (isUrdu) "تبدیلیاں" else "Improvements", "${activeChangeTexts.size}", "#059669")
+        // === PAGE 1: Full-Bleed Template-Matched Executive BI Dashboard ===
+        val logoBmp = if (project.branding.includeMyLogo && settings.myLogoUri.isNotBlank()) {
+            loadBitmapFromUri(context, settings.myLogoUri)
+        } else null
+        PdfDashboardRenderer.drawDashboardPage(
+            canvas = canvas,
+            pageWidth = pageWidth.toFloat(),
+            pageHeight = pageHeight.toFloat(),
+            margin = margin,
+            reportTitle = reportTitle,
+            reportSubtitle = reportSubtitle,
+            brandingLine = brandingLine,
+            logoBitmap = logoBmp,
+            snapshot = dashSnapshot,
+            bodyTypeface = bodyTypeface,
+            isUrdu = isUrdu
         )
-        val ovGap = 10f
-        val ovW = (contentWidth - ovGap * 3) / 4f
-        overviewItems.forEachIndexed { idx, (lbl, v, colHex) ->
-            val left = margin + idx * (ovW + ovGap)
-            val cardBg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#F8FAFC") }
-            val cardBorder = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#E2E8F0"); style = Paint.Style.STROKE; strokeWidth = 1f }
-            canvas.drawRoundRect(RectF(left, y, left + ovW, y + 54f), 9f, 9f, cardBg)
-            canvas.drawRoundRect(RectF(left, y, left + ovW, y + 54f), 9f, 9f, cardBorder)
-            val lp = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#64748B"); textSize = 8.5f; typeface = bodyTypeface }
-            val vp = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor(colHex); textSize = 12.5f; typeface = Typeface.create(bodyTypeface, Typeface.BOLD) }
-            canvas.drawText(lbl, left + 10f, y + 19f, lp)
-            canvas.drawText(v, left + 10f, y + 40f, vp)
+        logoBmp?.recycle()
+
+        // Start Page 2 cleanly (white print-friendly background) for narrative, stats, detailed charts & full data
+        val hasMoreSections = (project.includeAiSummary && project.aiNarrative.isNotBlank()) ||
+            output.stats.isNotEmpty() || output.charts.isNotEmpty() || output.prediction != null ||
+            output.mlReport != null || (project.includeDataPreviewInPdf && output.afterFrame.columns.isNotEmpty()) ||
+            activeChangeTexts.isNotEmpty()
+        if (hasMoreSections) {
+            newPage(landscape = false)
         }
-        y += 70f
 
         // Executive Summary Callout Card (ONLY if includeAiSummary is ON)
         if (project.includeAiSummary && project.aiNarrative.isNotBlank()) {
@@ -734,8 +991,8 @@ object ExportManager {
             ensureSpace(22f + layout.height + boxPad * 2 + 18f)
             drawSectionHeader(canvas, if (isUrdu) "رپورٹ کی وضاحت" else "Executive Summary", margin, y, bodyTypeface)
             y += 22f
-            val boxBg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#EEF2FF") }
-            val boxBar = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#4338CA") }
+            val boxBg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#F8FAFC") }
+            val boxBar = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = tplPrimaryInt }
             canvas.drawRoundRect(RectF(margin, y, pageWidth - margin, y + layout.height + boxPad * 2), 8f, 8f, boxBg)
             canvas.drawRect(RectF(margin, y + 4f, margin + 4f, y + layout.height + boxPad * 2 - 4f), boxBar)
             canvas.save()
@@ -743,26 +1000,6 @@ object ExportManager {
             layout.draw(canvas)
             canvas.restore()
             y += layout.height + boxPad * 2 + 18f
-        }
-
-        // Dashboard KPI Cards (ONLY if DASHBOARD worker ticked)
-        val kpis = output.dashboard?.kpis.orEmpty()
-        if (kpis.isNotEmpty()) {
-            ensureSpace(86f)
-            drawSectionHeader(canvas, if (isUrdu) "اہم KPI انڈیکیٹرز" else "Key Performance Indicators", margin, y, bodyTypeface)
-            y += 22f
-            val gap = 10f
-            val cardW = (contentWidth - gap * 3) / 4f
-            kpis.take(4).forEachIndexed { idx, kpi ->
-                val left = margin + idx * (cardW + gap)
-                val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#F1F5F9") }
-                canvas.drawRoundRect(RectF(left, y, left + cardW, y + 58f), 8f, 8f, bgPaint)
-                val lblP = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#64748B"); textSize = 8.5f; typeface = bodyTypeface }
-                val valP = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#0F172A"); textSize = 12.5f; typeface = Typeface.create(bodyTypeface, Typeface.BOLD) }
-                canvas.drawText(kpi.title.take(16), left + 10f, y + 20f, lblP)
-                canvas.drawText(kpi.value.take(13), left + 10f, y + 40f, valP)
-            }
-            y += 74f
         }
 
         // Statistical Summary Zebra Table (ONLY if STATISTICS worker ticked)
@@ -775,7 +1012,7 @@ object ExportManager {
             val headers = listOf("Column", "Sum", "Mean", "Median", "Max")
             drawPdfTableRow(canvas, headers, colWidths, margin, y, rowH, isHeader = true, bodyTypeface)
             y += rowH
-            output.stats.take(10).forEachIndexed { idx, s ->
+            output.stats.forEachIndexed { idx, s ->
                 ensureSpace(rowH + 6f)
                 drawPdfTableRow(
                     canvas,
@@ -804,10 +1041,24 @@ object ExportManager {
             ensureSpace(205f)
             drawSectionHeader(canvas, if (isUrdu) "بصری تجزیہ اور چارٹس" else "Visual Analytics & Charts", margin, y, bodyTypeface)
             y += 22f
-            for (chart in output.charts.take(4)) {
-                ensureSpace(176f)
-                drawPdfChart(canvas, chart, margin, y, contentWidth, 156f, bodyTypeface)
-                y += 172f
+            for (chart in output.charts.take(6)) {
+                ensureSpace(186f)
+                PdfDashboardRenderer.drawChartCard(
+                    canvas = canvas,
+                    chart = chart,
+                    x = margin,
+                    y = y,
+                    w = contentWidth,
+                    h = 168f,
+                    cardBg = Color.parseColor("#FFFFFF"),
+                    cardBorder = Color.parseColor("#E2E8F0"),
+                    textMain = Color.parseColor("#0F172A"),
+                    textSub = Color.parseColor("#64748B"),
+                    colors = tplChartColors,
+                    isDark = false,
+                    bodyTypeface = bodyTypeface
+                )
+                y += 182f
             }
         }
 
@@ -858,7 +1109,7 @@ object ExportManager {
                     canvas.drawRoundRect(RectF(margin, y, pageWidth - margin, y + 48f), 8f, 8f, bg)
                     val titleP = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#3730A3"); textSize = 10f; typeface = Typeface.create(bodyTypeface, Typeface.BOLD) }
                     val subP = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#1E293B"); textSize = 9f; typeface = bodyTypeface }
-                    canvas.drawText("Linear Regression: ${reg.featureColumn} → ${reg.targetColumn}", margin + 12f, y + 18f, titleP)
+                    canvas.drawText("Linear Regression: ${reg.featureColumn} to ${reg.targetColumn}", margin + 12f, y + 18f, titleP)
                     canvas.drawText("R² = ${String.format(Locale.ROOT, "%.2f", reg.rSquared)}  •  RMSE = ${ValueParsers.formatCompact(reg.rmse)}  •  Samples = ${reg.sampleCount}", margin + 12f, y + 36f, subP)
                     y += 58f
                 }
@@ -915,7 +1166,7 @@ object ExportManager {
                 if (ml.anomalies.isNotEmpty()) {
                     ensureSpace(55f)
                     val anP = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#B45309"); textSize = 9.5f; typeface = Typeface.create(bodyTypeface, Typeface.BOLD) }
-                    canvas.drawText("Flagged Anomalies (${ml.anomalies.size}, |Z| ≥ 2.8)", margin, y + 10f, anP)
+                    canvas.drawText("Flagged Anomalies (${ml.anomalies.size}, |Z| >= 2.8)", margin, y + 10f, anP)
                     y += 16f
                     val itemP = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#475569"); textSize = 8.8f; typeface = bodyTypeface }
                     ml.anomalies.take(6).forEach { an ->
@@ -928,56 +1179,97 @@ object ExportManager {
             }
         }
 
-        // === CLEANED DATA PREVIEW TABLE (ONLY if includeDataPreviewInPdf is ON) ===
-        if (project.includeDataPreviewInPdf && output.afterFrame.columns.isNotEmpty()) {
-            val previewCols = output.afterFrame.columns.take(6)
-            val colW = contentWidth / previewCols.size.coerceAtLeast(1)
-            val widths = List(previewCols.size) { colW }
-            val previewRows = output.afterFrame.rows.take(40)
-            if (previewRows.isNotEmpty()) {
-                newPage()
-                drawSectionHeader(
-                    canvas,
-                    if (isUrdu) "صاف شدہ ڈیٹا کا نمونہ (${previewRows.size}/${output.afterFrame.rowCount})" else "Cleaned Data Preview (${previewRows.size} of ${output.afterFrame.rowCount} rows)",
-                    margin,
-                    y,
-                    bodyTypeface
-                )
+        // === COMPLETE ANALYZED DATA TABLE (ALL rows up to 2,000; safe head+tail + companion full CSV for 100k–200k+ big data!) ===
+        if (project.includeDataPreviewInPdf && output.afterFrame.columns.isNotEmpty() && output.afterFrame.rows.isNotEmpty()) {
+            val allCols = output.afterFrame.columns
+            val isBigDataPdfGuard = fullDataExport && output.afterFrame.rowCount > 2000
+            val targetRows = when {
+                !fullDataExport -> output.afterFrame.rows.take(40)
+                isBigDataPdfGuard -> output.afterFrame.rows.take(1500) + output.afterFrame.rows.takeLast(100)
+                else -> output.afterFrame.rows
+            }
+            val useLandscape = allCols.size > 6
+            // Band very wide datasets (>12 cols) into readable horizontal bands so zero columns are dropped
+            val colBands = if (fullDataExport) {
+                allCols.indices.chunked(if (useLandscape) 12 else 6)
+            } else {
+                listOf(allCols.indices.take(6))
+            }
+
+            colBands.forEachIndexed { bandIdx, colIdxList ->
+                newPage(landscape = useLandscape)
+                val numW = if (fullDataExport) 34f else 0f
+                val bandCols = colIdxList.map { allCols[it] }
+                val colW = (contentWidth - numW) / bandCols.size.coerceAtLeast(1)
+                val widths = buildList {
+                    if (fullDataExport) add(numW)
+                    repeat(bandCols.size) { add(colW) }
+                }
+                val headerLabels = buildList {
+                    if (fullDataExport) add("#")
+                    bandCols.forEach { add(it) }
+                }
+                val cellTextSize = when {
+                    bandCols.size >= 10 -> 6.4f
+                    bandCols.size >= 7 -> 7.1f
+                    else -> 7.9f
+                }
+                val maxCharsPerCell = (colW / (cellTextSize * 0.56f)).toInt().coerceIn(8, 36)
+                val rowH = if (fullDataExport) 15.5f else 17f
+                val headerH = 19f
+                val bandNote = if (colBands.size > 1) " (Part ${bandIdx + 1}/${colBands.size}: Cols ${colIdxList.first() + 1}–${colIdxList.last() + 1})" else ""
+                val titleText = when {
+                    isBigDataPdfGuard -> if (isUrdu) "بڑا ڈیٹا (${targetRows.size} از ${output.afterFrame.rowCount} — باقی CSV/Excel میں)$bandNote"
+                        else "Large Dataset Extract (First 1,500 + Last 100 of ${output.afterFrame.rowCount} rows)$bandNote"
+                    fullDataExport -> if (isUrdu) "مکمل صاف شدہ ڈیٹا (${targetRows.size} / ${output.afterFrame.rowCount} قطاریں)$bandNote"
+                        else "Complete Analyzed Dataset (${targetRows.size} of ${output.afterFrame.rowCount} rows)$bandNote"
+                    else -> if (isUrdu) "صاف شدہ ڈیٹا کا نمونہ (${targetRows.size}/${output.afterFrame.rowCount})"
+                        else "Cleaned Data Preview (${targetRows.size} of ${output.afterFrame.rowCount} rows)"
+                }
+
+                drawSectionHeader(canvas, titleText, margin, y, bodyTypeface, pageWidth - margin)
                 y += 22f
-                drawPdfTableRow(canvas, previewCols.map { it.take(14) }, widths, margin, y, 20f, true, bodyTypeface)
-                y += 20f
-                previewRows.forEachIndexed { rIdx, row ->
-                    if (y + 18f > pageHeight - 44f) {
-                        newPage()
-                        drawPdfTableRow(canvas, previewCols.map { it.take(14) }, widths, margin, y, 20f, true, bodyTypeface)
-                        y += 20f
+                drawPdfTableRow(canvas, headerLabels.map { it.take(maxCharsPerCell) }, widths, margin, y, headerH, true, bodyTypeface, fontSize = cellTextSize + 0.3f)
+                y += headerH
+
+                targetRows.forEachIndexed { rIdx, row ->
+                    if (y + rowH > pageHeight - 40f) {
+                        newPage(landscape = useLandscape)
+                        drawPdfTableRow(canvas, headerLabels.map { it.take(maxCharsPerCell) }, widths, margin, y, headerH, true, bodyTypeface, fontSize = cellTextSize + 0.3f)
+                        y += headerH
+                    }
+                    val rowCells = buildList {
+                        if (fullDataExport) add("${rIdx + 1}")
+                        colIdxList.forEach { cIdx -> add(row.getOrNull(cIdx).orEmpty().take(maxCharsPerCell)) }
                     }
                     drawPdfTableRow(
                         canvas,
-                        previewCols.indices.map { cIdx -> row.getOrNull(cIdx).orEmpty().take(15) },
+                        rowCells,
                         widths,
                         margin,
                         y,
-                        17f,
+                        rowH,
                         false,
                         bodyTypeface,
-                        striped = rIdx % 2 == 1
+                        striped = rIdx % 2 == 1,
+                        fontSize = cellTextSize
                     )
-                    y += 17f
+                    y += rowH
                 }
-                y += 14f
             }
+            // Return to portrait for audit log
+            if (useLandscape) newPage(landscape = false) else y += 14f
         }
 
         // === APPLIED CHANGES AUDIT LOG ===
         ensureSpace(90f)
-        drawSectionHeader(canvas, if (isUrdu) "لاگو تبدیلیاں (${activeChangeTexts.size})" else "Verified Changes Audit Log (${activeChangeTexts.size})", margin, y, bodyTypeface)
+        drawSectionHeader(canvas, if (isUrdu) "لاگو تبدیلیاں (${activeChangeTexts.size})" else "Verified Changes Audit Log (${activeChangeTexts.size})", margin, y, bodyTypeface, pageWidth - margin)
         y += 20f
-        val linePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#334155"); textSize = 9f; typeface = bodyTypeface }
-        activeChangeTexts.take(30).forEachIndexed { idx, desc ->
-            ensureSpace(16f)
-            canvas.drawText("${idx + 1}. ${desc.take(86)}", margin + 4f, y + 6f, linePaint)
-            y += 14f
+        val linePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#334155"); textSize = 8.8f; typeface = bodyTypeface }
+        activeChangeTexts.forEachIndexed { idx, desc ->
+            ensureSpace(15f)
+            canvas.drawText("${idx + 1}. ${desc.take(102)}", margin + 4f, y + 6f, linePaint)
+            y += 13.5f
         }
 
         drawPageFooter()
@@ -986,7 +1278,7 @@ object ExportManager {
         pdf.close()
     }
 
-    private fun drawSectionHeader(canvas: Canvas, title: String, x: Float, y: Float, typeface: Typeface) {
+    private fun drawSectionHeader(canvas: Canvas, title: String, x: Float, y: Float, typeface: Typeface, lineEndX: Float = 555f) {
         val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.parseColor("#111827")
             textSize = 13f
@@ -994,7 +1286,7 @@ object ExportManager {
         }
         canvas.drawText(title, x, y + 12f, p)
         val lineP = Paint().apply { color = Color.parseColor("#E5E7EB"); strokeWidth = 1f }
-        canvas.drawLine(x, y + 17f, 555f, y + 17f, lineP)
+        canvas.drawLine(x, y + 17f, lineEndX, y + 17f, lineP)
     }
 
     private fun drawPdfTableRow(
@@ -1006,7 +1298,8 @@ object ExportManager {
         height: Float,
         isHeader: Boolean,
         typeface: Typeface,
-        striped: Boolean = false
+        striped: Boolean = false,
+        fontSize: Float = 8.2f
     ) {
         var cx = startX
         val bg = Paint().apply {
@@ -1016,10 +1309,10 @@ object ExportManager {
                 else -> Color.WHITE
             }
         }
-        val border = Paint().apply { color = Color.parseColor("#E2E8F0"); style = Paint.Style.STROKE; strokeWidth = 0.6f }
+        val border = Paint().apply { color = Color.parseColor("#E2E8F0"); style = Paint.Style.STROKE; strokeWidth = 0.5f }
         val textP = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = if (isHeader) Color.WHITE else Color.parseColor("#0F172A")
-            textSize = if (isHeader) 8.6f else 8.3f
+            textSize = fontSize
             this.typeface = if (isHeader) Typeface.create(typeface, Typeface.BOLD) else typeface
         }
         cells.forEachIndexed { idx, txt ->
@@ -1027,7 +1320,8 @@ object ExportManager {
             val rect = RectF(cx, y, cx + w, y + height)
             canvas.drawRect(rect, bg)
             canvas.drawRect(rect, border)
-            canvas.drawText(txt.take(18), cx + 6f, y + height - 5.5f, textP)
+            val baseline = y + height * 0.5f + fontSize * 0.34f
+            canvas.drawText(txt, cx + 4f, baseline, textP)
             cx += w
         }
     }
@@ -1041,52 +1335,28 @@ object ExportManager {
         h: Float,
         typeface: Typeface
     ) {
-        val bg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#FAFAFA") }
-        val border = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#E5E7EB"); style = Paint.Style.STROKE; strokeWidth = 1f }
-        canvas.drawRoundRect(RectF(x, y, x + w, y + h), 8f, 8f, bg)
-        canvas.drawRoundRect(RectF(x, y, x + w, y + h), 8f, 8f, border)
-        val titleP = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#111827"); textSize = 11f; this.typeface = Typeface.create(typeface, Typeface.BOLD) }
-        canvas.drawText(chart.title.take(52), x + 12f, y + 20f, titleP)
-
-        val plotLeft = x + 18f
-        val plotRight = x + w - 18f
-        val plotTop = y + 34f
-        val plotBottom = y + h - 22f
-        val plotW = plotRight - plotLeft
-        val plotH = plotBottom - plotTop
-        val pts = chart.points.take(12)
-        if (pts.isEmpty()) return
-        val maxVal = max(pts.maxOf { it.y }, 1.0)
-        val accent = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#4F46E5"); strokeWidth = 2.5f }
-        val lblP = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#6B7280"); textSize = 7.5f; this.typeface = typeface }
-
-        if (chart.type == ChartType.LINE) {
-            val stepX = if (pts.size > 1) plotW / (pts.size - 1) else plotW
-            var prevX = 0f
-            var prevY = 0f
-            pts.forEachIndexed { idx, pt ->
-                val px = plotLeft + idx * stepX
-                val py = plotBottom - ((pt.y / maxVal).toFloat() * plotH)
-                if (idx > 0) canvas.drawLine(prevX, prevY, px, py, accent)
-                canvas.drawCircle(px, py, 3f, accent)
-                if (idx % 2 == 0 || pts.size <= 6) {
-                    canvas.drawText(pt.label.take(7), px - 12f, plotBottom + 12f, lblP)
-                }
-                prevX = px
-                prevY = py
-            }
-        } else {
-            val barGap = 8f
-            val barW = ((plotW - barGap * (pts.size - 1)) / pts.size).coerceAtLeast(10f)
-            val colors = listOf("#4F46E5", "#10B981", "#F59E0B", "#06B6D4", "#8B5CF6", "#EC4899")
-            pts.forEachIndexed { idx, pt ->
-                val left = plotLeft + idx * (barW + barGap)
-                val barH = ((pt.y.coerceAtLeast(0.0) / maxVal).toFloat() * plotH).coerceAtLeast(2f)
-                val barP = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor(colors[idx % colors.size]) }
-                canvas.drawRoundRect(RectF(left, plotBottom - barH, left + barW, plotBottom), 4f, 4f, barP)
-                canvas.drawText(pt.label.take(7), left, plotBottom + 12f, lblP)
-            }
-        }
+        PdfDashboardRenderer.drawChartCard(
+            canvas = canvas,
+            chart = chart,
+            x = x,
+            y = y,
+            w = w,
+            h = h,
+            cardBg = Color.WHITE,
+            cardBorder = Color.parseColor("#E2E8F0"),
+            textMain = Color.parseColor("#0F172A"),
+            textSub = Color.parseColor("#64748B"),
+            colors = listOf(
+                Color.parseColor("#4F46E5"),
+                Color.parseColor("#10B981"),
+                Color.parseColor("#F59E0B"),
+                Color.parseColor("#06B6D4"),
+                Color.parseColor("#8B5CF6"),
+                Color.parseColor("#EC4899")
+            ),
+            isDark = false,
+            bodyTypeface = typeface
+        )
     }
 
     private fun loadBitmapFromUri(context: Context, uriStr: String): Bitmap? = runCatching {

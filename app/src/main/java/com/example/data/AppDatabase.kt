@@ -39,6 +39,7 @@ data class ProjectEntity(
     val clientCompanyName: String,
     val outputFormatsCsv: String,
     val chartPaletteName: String,
+    val dashboardTemplateName: String = "AUTO",
     val domain: String,
     val rowCount: Int,
     val colCount: Int,
@@ -227,7 +228,7 @@ interface ErrorLogDao {
         SmartMemoryEntity::class,
         ErrorLogEntity::class
     ],
-    version = 2,
+    version = 3,
     exportSchema = false
 )
 abstract class AbbasDatabase : RoomDatabase() {
@@ -251,13 +252,19 @@ abstract class AbbasDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE projects ADD COLUMN dashboardTemplateName TEXT NOT NULL DEFAULT 'AUTO'")
+            }
+        }
+
         fun getInstance(context: Context): AbbasDatabase =
             INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
                     context.applicationContext,
                     AbbasDatabase::class.java,
                     "abbas_data_studio.db"
-                ).addMigrations(MIGRATION_1_2)
+                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                     .fallbackToDestructiveMigrationOnDowngrade(dropAllTables = true)
                     .build()
                     .also { INSTANCE = it }

@@ -441,6 +441,7 @@ private fun ExportSetupDialog(
     var customAuthor by remember { mutableStateOf(initialConfig.customAuthor) }
     var whiteLabel by remember { mutableStateOf(initialConfig.whiteLabelClean) }
     var includeOrderNo by remember { mutableStateOf(initialConfig.includeOrderNumber) }
+    var fullData by remember { mutableStateOf(initialConfig.fullDataExport) }
 
     LaunchedEffect(initialConfig) {
         mode = initialConfig.mode
@@ -450,6 +451,7 @@ private fun ExportSetupDialog(
         customAuthor = initialConfig.customAuthor
         whiteLabel = initialConfig.whiteLabelClean
         includeOrderNo = initialConfig.includeOrderNumber
+        fullData = initialConfig.fullDataExport
     }
 
     AlertDialog(
@@ -560,6 +562,25 @@ private fun ExportSetupDialog(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            if (isUrdu) "مکمل ڈیٹا شامل کریں (تمام قطاریں)" else "Full Dataset (All Rows & Columns)",
+                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold)
+                        )
+                        Text(
+                            if (isUrdu) "PDF/Word میں کوئی قطار یا کالم کٹا ہوا نہیں ہوگا" else "Export every single analyzed row across paginated pages",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(checked = fullData, onCheckedChange = { fullData = it })
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     Text(
                         if (isUrdu) "آرڈر / ریفرنس نمبر شامل کریں" else "Include Order / Reference #",
                         style = MaterialTheme.typography.bodyMedium,
@@ -580,7 +601,8 @@ private fun ExportSetupDialog(
                             customSubtitle = customSubtitle.trim(),
                             customAuthor = customAuthor.trim(),
                             whiteLabelClean = whiteLabel,
-                            includeOrderNumber = includeOrderNo
+                            includeOrderNumber = includeOrderNo,
+                            fullDataExport = fullData
                         )
                     )
                 },

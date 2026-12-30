@@ -1,5 +1,8 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -15,14 +18,19 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.DeleteSweep
+import androidx.compose.material.icons.outlined.Description
+import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -30,6 +38,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -40,7 +49,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.model.StudioProject
 import com.example.ui.theme.StudioTheme
 
 data class AiChatMessage(
@@ -57,6 +68,10 @@ fun AiAssistantSheet(
     messages: List<AiChatMessage>,
     isGenerating: Boolean,
     hasActiveProject: Boolean,
+    activeProject: StudioProject? = null,
+    projects: List<StudioProject> = emptyList(),
+    onSelectProject: (StudioProject) -> Unit = {},
+    onRenameFile: (String, String) -> Unit = { _, _ -> },
     onSendPrompt: (String) -> Unit,
     onClearChat: () -> Unit,
     onDismiss: () -> Unit
@@ -64,6 +79,10 @@ fun AiAssistantSheet(
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val isUrdu = StudioTheme.strings.language.code == "ur"
     var input by remember { mutableStateOf("") }
+    var showFileEditor by remember { mutableStateOf(false) }
+    var fileNameDraft by remember(activeProject?.id, activeProject?.originalFileName) {
+        mutableStateOf(activeProject?.originalFileName.orEmpty())
+    }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -83,20 +102,29 @@ fun AiAssistantSheet(
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.weight(1f)
                 ) {
-                    Icon(
-                        Icons.Outlined.AutoAwesome,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary
-                    )
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = MaterialTheme.colorScheme.primaryContainer
+                    ) {
+                        Icon(
+                            Icons.Outlined.AutoAwesome,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier
+                                .padding(7.dp)
+                                .size(19.dp)
+                        )
+                    }
                     Column {
                         Text(
-                            if (isUrdu) "AI ڈیٹا سائنٹسٹ" else "AI Data Scientist",
+                            if (isUrdu) "Gemini AI اسسٹنٹ" else "Gemini AI Assistant",
                             style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
                         )
                         Text(
-                            if (isUrdu) "فائل کا تجزیہ اور خودکار درستگی ایپ کے اندر" else "Analyzes & fixes your data directly in the app",
+                            if (isUrdu) "فائل کا تجزیہ، اصلاح اور مکمل رپورٹ" else "Analyzes, renames & fixes your file live",
                             style = MaterialTheme.typography.labelSmall,
                             color = StudioTheme.colors.success
                         )
@@ -109,15 +137,136 @@ fun AiAssistantSheet(
                 }
             }
 
-            Spacer(Modifier.height(10.dp))
+            // Optional Target File Bar: shows exact file name + expandable picker/rename editor
+            if (activeProject != null || projects.isNotEmpty()) {
+                Spacer(Modifier.height(10.dp))
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(
+                                    Icons.Outlined.Description,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Text(
+                                    text = activeProject?.originalFileName?.ifBlank { activeProject.clientName }
+                                        ?: (if (isUrdu) "فائل منتخب کریں" else "Select a file (optional)"),
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            TextButton(
+                                onClick = { showFileEditor = !showFileEditor },
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                                modifier = Modifier.testTag("ai_file_context_toggle")
+                            ) {
+                                Icon(Icons.Outlined.Edit, contentDescription = null, modifier = Modifier.size(14.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text(
+                                    if (showFileEditor) {
+                                        if (isUrdu) "بند کریں" else "Done"
+                                    } else {
+                                        if (isUrdu) "بدلیں / نام" else "Pick / Edit"
+                                    },
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold)
+                                )
+                            }
+                        }
+
+                        AnimatedVisibility(visible = showFileEditor) {
+                            Column(
+                                modifier = Modifier.padding(top = 6.dp, bottom = 4.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                if (projects.isNotEmpty()) {
+                                    Text(
+                                        if (isUrdu) "فائل منتخب کریں:" else "Choose target file:",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .horizontalScroll(rememberScrollState()),
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        projects.take(10).forEach { proj ->
+                                            val label = proj.originalFileName.ifBlank { proj.clientName }
+                                            FilterChip(
+                                                selected = activeProject?.id == proj.id,
+                                                onClick = { onSelectProject(proj) },
+                                                label = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                                            )
+                                        }
+                                    }
+                                }
+                                if (activeProject != null) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        OutlinedTextField(
+                                            value = fileNameDraft,
+                                            onValueChange = { fileNameDraft = it },
+                                            label = { Text(if (isUrdu) "فائل کا نام (اختیاری تبدیلی)" else "File name (optional rename)") },
+                                            singleLine = true,
+                                            shape = RoundedCornerShape(12.dp),
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .testTag("ai_file_name_input")
+                                        )
+                                        IconButton(
+                                            onClick = {
+                                                val trimmed = fileNameDraft.trim()
+                                                if (trimmed.isNotEmpty()) {
+                                                    onRenameFile(activeProject.id, trimmed)
+                                                    showFileEditor = false
+                                                }
+                                            },
+                                            enabled = fileNameDraft.isNotBlank(),
+                                            modifier = Modifier.testTag("ai_file_name_save")
+                                        ) {
+                                            Icon(
+                                                Icons.Outlined.Check,
+                                                contentDescription = if (isUrdu) "نام محفوظ کریں" else "Save file name",
+                                                tint = StudioTheme.colors.success
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(8.dp))
 
             val quickPrompts = if (isUrdu) {
                 if (hasActiveProject) listOf(
                     "اس فائل کی تمام غلطیاں خود درست کرو",
                     "خالی سیلز اور ڈپلیکیٹ قطاریں صاف کرو",
-                    "اس ڈیٹا کا آسان خلاصہ بنائیں"
+                    "اس ڈیٹا کا تفصیلی خلاصہ بنائیں"
                 ) else listOf(
-                    "کلائنٹ کے لیے فائیور پیغام لکھیں",
+                    "کلائنٹ کے لیے ڈلیوری پیغام لکھیں",
                     "ڈیٹا کلیننگ کے بہترین اصول بتائیں",
                     "ایکسل فارمولا مدد"
                 )
@@ -125,9 +274,9 @@ fun AiAssistantSheet(
                 if (hasActiveProject) listOf(
                     "Fix all errors, typos & missing values",
                     "Remove duplicates and clean column names",
-                    "Summarize key insights from this file"
+                    "Write a full summary report for this file"
                 ) else listOf(
-                    "Write a polite Fiverr delivery message",
+                    "Write a polite client delivery message",
                     "Give Excel cleaning formula tips",
                     "Explain how to handle outliers"
                 )
@@ -137,7 +286,7 @@ fun AiAssistantSheet(
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
-                    modifier = Modifier.padding(vertical = 8.dp)
+                    modifier = Modifier.padding(vertical = 6.dp)
                 ) {
                     quickPrompts.forEach { qp ->
                         AssistChip(
@@ -151,7 +300,7 @@ fun AiAssistantSheet(
             LazyColumn(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(290.dp),
+                    .height(265.dp),
                 contentPadding = PaddingValues(vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
@@ -159,21 +308,21 @@ fun AiAssistantSheet(
                     item {
                         Surface(
                             shape = RoundedCornerShape(14.dp),
-                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Text(
                                 text = if (isUrdu) {
                                     if (hasActiveProject) {
-                                        "السلام علیکم! آپ مجھے حکم دے کر کھلی ہوئی فائل میں تبدیلیاں کروا سکتے ہیں — مثلاً 'لاہور والے ہجے درست کرو'، 'خالی سیلز بھر دو'، یا 'اس فائل کا خلاصہ بناؤ'۔"
+                                        "السلام علیکم! اوپر فائل کا نام دیکھ کر یا بدل کر اپنا حکم لکھیں — مثلاً 'خالی سیلز بھر دو'، 'شہر کے ہجے درست کرو'، یا 'مکمل رپورٹ لکھو'۔"
                                     } else {
-                                        "السلام علیکم! کوئی بھی پروجیکٹ کھول کر مجھے حکم دیں، میں خود فائل کی غلطیاں پکڑ کر درست کر دوں گا۔"
+                                        "السلام علیکم! آپ کوئی بھی سوال پوچھ سکتے ہیں یا اوپر 'Pick / Edit' سے کسی فائل کو منتخب کر کے Gemini سے اس پر کام کروا سکتے ہیں۔"
                                     }
                                 } else {
                                     if (hasActiveProject) {
-                                        "Give me any command in English or Urdu and I will edit and repair your open dataset directly — e.g. 'fix spelling variants in City', 'fill missing values', or 'summarize key trends'."
+                                        "Ask Gemini anything or give a direct edit command for this file — e.g. 'fix spelling variants in City', 'fill missing values', or 'summarize key trends'."
                                     } else {
-                                        "Open any project to let me inspect, diagnose, and fix your dataset automatically right inside this app."
+                                        "Ask any question freely, or tap 'Pick / Edit' above whenever you want Gemini to work on a specific uploaded file."
                                     }
                                 },
                                 style = MaterialTheme.typography.bodyMedium,
@@ -237,7 +386,7 @@ fun AiAssistantSheet(
                     value = input,
                     onValueChange = { input = it },
                     placeholder = {
-                        Text(if (isUrdu) "اپنا سوال لکھیں..." else "Ask Gemini AI (EN or اردو)...")
+                        Text(if (isUrdu) "اپنا حکم یا سوال لکھیں..." else "Ask Gemini or give instructions...")
                     },
                     singleLine = false,
                     maxLines = 3,

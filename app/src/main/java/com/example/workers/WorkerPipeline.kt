@@ -119,7 +119,7 @@ object WorkerPipeline {
                 }
                 qaResult = outcome.qaResult
                 stepQaResults.add(qaResult)
-                val qaTag = if (qaResult.approved) "✓ Approved" else "⚠ Flagged"
+                val qaTag = if (qaResult.approved) "Approved" else "Flagged"
                 logStamp("QA [${worker.labelEn}] (${qaResult.checkedBy}): ${qaResult.score}/100 $qaTag — ${qaResult.summary}")
             }
 

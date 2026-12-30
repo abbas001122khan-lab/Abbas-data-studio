@@ -49,9 +49,9 @@ data class AnomalyPoint(
 )
 
 enum class BoosterType(val label: String) {
-    HIST_GBDT_LIGHT("Light-Hist GBDT (Large Data)"),
-    REG_GBDT_XGB("XGB-Style Reg. GBDT (General)"),
-    CAT_NATIVE_BOOST("Cat-Native GBDT (Categorical)")
+    HIST_GBDT_LIGHT("LightGBM-Style Hist GBDT (built-in)"),
+    REG_GBDT_XGB("XGBoost-Style Reg. GBDT (built-in)"),
+    CAT_NATIVE_BOOST("CatBoost-Style Cat GBDT (built-in)")
 }
 
 data class BoosterModelResult(
@@ -111,7 +111,9 @@ object MlEngine {
         val numericCols = mutableListOf<String>()
         val vectors = mutableMapOf<String, List<Double?>>()
         for ((cIdx, col) in frame.columns.withIndex()) {
-            val parsed = frame.rows.map { r -> ValueParsers.parseNumber(r.getOrNull(cIdx).orEmpty()) }
+            val rawCol = frame.rows.map { r -> r.getOrNull(cIdx).orEmpty() }
+            if (ValueParsers.isIdentifierColumn(col, rawCol.take(150))) continue
+            val parsed = rawCol.map { ValueParsers.parseNumber(it) }
             val validCount = parsed.count { it != null }
             val uniqueCount = parsed.filterNotNull().toSet().size
             if (validCount >= (frame.rowCount * 0.6).coerceAtLeast(4.0) && uniqueCount >= 2) {
@@ -294,6 +296,7 @@ object MlEngine {
         for ((cIdx, col) in frame.columns.withIndex()) {
             if (cIdx == targetIdx) continue
             val colVals = validTargetIndices.map { rIdx -> frame.rows[rIdx].getOrNull(cIdx)?.trim().orEmpty() }
+            if (ValueParsers.isIdentifierColumn(col, colVals.take(150))) continue
             val numCount = colVals.count { ValueParsers.parseNumber(it) != null }
             val uniqCount = colVals.filter { it.isNotEmpty() }.toSet().size
             if (numCount >= validTargetIndices.size * 0.5 && uniqCount >= 2) {
@@ -339,7 +342,7 @@ object MlEngine {
                 for (i in trainRows.indices) xTrain[f][i] = trVals[i] ?: med
                 for (i in testRows.indices) xTest[f][i] = ValueParsers.parseNumber(frame.rows[testRows[i]].getOrNull(cIdx).orEmpty()) ?: med
             } else {
-                // Smoothed out-of-leakage target encoding (CatBoost-style)
+                // Smoothed leave-one-out target encoding on train rows (prevents self-leakage)
                 val smoothing = if (boosterType == BoosterType.CAT_NATIVE_BOOST) 3.0 else 6.0
                 val groupSum = mutableMapOf<String, Double>()
                 val groupCnt = mutableMapOf<String, Int>()
@@ -348,16 +351,19 @@ object MlEngine {
                     groupSum[key] = (groupSum[key] ?: 0.0) + yTrain[i]
                     groupCnt[key] = (groupCnt[key] ?: 0) + 1
                 }
-                fun encode(key: String): Double {
+                fun encodeTest(key: String): Double {
                     val s = groupSum[key] ?: 0.0
                     val c = groupCnt[key] ?: 0
                     return (s + smoothing * globalMean) / (c + smoothing)
                 }
                 for (i in trainRows.indices) {
-                    xTrain[f][i] = encode(frame.rows[trainRows[i]].getOrNull(cIdx)?.trim().orEmpty().lowercase(Locale.ROOT))
+                    val key = frame.rows[trainRows[i]].getOrNull(cIdx)?.trim().orEmpty().lowercase(Locale.ROOT)
+                    val s = (groupSum[key] ?: 0.0) - yTrain[i]
+                    val c = ((groupCnt[key] ?: 1) - 1).coerceAtLeast(0)
+                    xTrain[f][i] = (s + smoothing * globalMean) / (c + smoothing)
                 }
                 for (i in testRows.indices) {
-                    xTest[f][i] = encode(frame.rows[testRows[i]].getOrNull(cIdx)?.trim().orEmpty().lowercase(Locale.ROOT))
+                    xTest[f][i] = encodeTest(frame.rows[testRows[i]].getOrNull(cIdx)?.trim().orEmpty().lowercase(Locale.ROOT))
                 }
             }
         }
@@ -451,7 +457,7 @@ object MlEngine {
             ssTot += (yTest[i] - yTestMean) * (yTest[i] - yTestMean)
             absErrSum += abs(err)
         }
-        val r2 = if (ssTot > 1e-12) (1.0 - ssRes / ssTot).coerceIn(0.0, 1.0) else 0.0
+        val r2 = if (ssTot > 1e-12) 1.0 - (ssRes / ssTot) else 0.0
         val rmse = sqrt(ssRes / yTest.size.coerceAtLeast(1))
         val mae = absErrSum / yTest.size.coerceAtLeast(1)
         val totalGain = featGain.sum().takeIf { it > 1e-12 } ?: 1.0

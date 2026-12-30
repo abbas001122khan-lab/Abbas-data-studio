@@ -29,7 +29,7 @@ object FileIntakeManager {
      */
     fun copyOriginalFile(context: Context, projectId: String, uri: Uri): SavedOriginalFile {
         val displayName = queryDisplayName(context, uri) ?: "client_data.csv"
-        val safeName = displayName.replace(Regex("[^A-Za-z0-9._ -]"), "_").trim().ifEmpty { "data.csv" }
+        val safeName = displayName.replace(Regex("[^\\p{L}\\p{M}\\p{N}._ -]"), "_").trim().ifEmpty { "data.csv" }
         val dir = File(context.filesDir, "originals/$projectId").apply { mkdirs() }
         val destFile = File(dir, safeName)
 

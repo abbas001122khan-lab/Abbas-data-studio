@@ -824,7 +824,7 @@ object ExportManager {
                             frame = modelDf,
                             headerTheme = ExcelHeaderTheme.CHARCOAL,
                             titleBanner = "$sheetTitle — 80/20 Holdout Evaluation",
-                            subtitleBanner = ml.recommendationReasonEn.ifBlank { "Ranked by Test R2 and RMSE accuracy" },
+                            subtitleBanner = ml.recommendationReasonEn.ifBlank { "Ranked by Test R² and lowest RMSE" },
                             enableAutoFilter = true,
                             enableFreezeHeader = true,
                             addTotalsRow = false
@@ -1340,7 +1340,7 @@ object ExportManager {
                     val titleP = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#065F46"); textSize = 10f; typeface = Typeface.create(bodyTypeface, Typeface.BOLD) }
                     val subP = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#064E3B"); textSize = 8.8f; typeface = bodyTypeface }
                     canvas.drawText(
-                        "#1 Recommended: ${best.modelType.label}  |  Accuracy ${best.accuracyPercent}%  |  R2 = ${String.format(Locale.ROOT, "%.3f", best.rSquared)}",
+                        "#1 Recommended: ${best.modelType.label}  |  R2 Fit ${best.accuracyPercent}%  |  R2 = ${String.format(Locale.ROOT, "%.3f", best.rSquared)}",
                         margin + 12f, y + 18f, titleP
                     )
                     val reason = (if (isUrdu) ml.recommendationReasonUr else ml.recommendationReasonEn).ifBlank { best.bestForEn }
@@ -1355,7 +1355,7 @@ object ExportManager {
                 if (ml.modelComparison.isNotEmpty()) {
                     ensureSpace(90f)
                     val mWidths = listOf(contentWidth * 0.08f, contentWidth * 0.34f, contentWidth * 0.14f, contentWidth * 0.14f, contentWidth * 0.15f, contentWidth * 0.15f)
-                    drawPdfTableRow(canvas, listOf("#", "Model", "Accuracy", "R2 Score", "RMSE", "MAE"), mWidths, margin, y, 19f, true, bodyTypeface)
+                    drawPdfTableRow(canvas, listOf("#", "Model", "R2 Fit", "R2 Score", "RMSE", "MAE"), mWidths, margin, y, 19f, true, bodyTypeface)
                     y += 19f
                     ml.modelComparison.take(10).forEachIndexed { idx, ev ->
                         ensureSpace(22f)

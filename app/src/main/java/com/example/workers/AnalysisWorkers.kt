@@ -35,19 +35,26 @@ object AnalysisWorker {
         val warnings = mutableListOf<DataWarning>()
         val types = input.columnTypes.ifEmpty { ValueParsers.inferColumnTypes(input) }
 
-        val numericCols = input.columns.filter { types[it] == ColumnType.CURRENCY || types[it] == ColumnType.NUMBER }
+        val numericCols = input.columns.filter {
+            (types[it] == ColumnType.CURRENCY || types[it] == ColumnType.NUMBER) &&
+                !ValueParsers.isIdentifierColumn(it)
+        }
+        val summableCols = numericCols.filter { !ValueParsers.isNonSummableColumn(it, types[it] ?: ColumnType.NUMBER) }
         val categoryCols = input.columns.filter { types[it] == ColumnType.TEXT }
         val dateCols = input.columns.filter { types[it] == ColumnType.DATE }
         val domain = ValueParsers.detectDomain(input.columns)
 
         val totals = mutableMapOf<String, Double>()
-        for (col in numericCols) {
+        for (col in summableCols) {
             val cIdx = input.columns.indexOf(col)
             totals[col] = input.rows.sumOf { ValueParsers.parseNumber(it.getOrNull(cIdx).orEmpty()) ?: 0.0 }
         }
 
-        // Prefer currency column for primary KPI
-        val primaryNum = numericCols.firstOrNull { types[it] == ColumnType.CURRENCY } ?: numericCols.firstOrNull()
+        // Prefer summable currency column, then any summable numeric column, then fallback numeric
+        val primaryNum = summableCols.firstOrNull { types[it] == ColumnType.CURRENCY }
+            ?: summableCols.firstOrNull()
+            ?: numericCols.firstOrNull()
+        val primaryIsNonSummable = primaryNum != null && primaryNum !in summableCols
         val primaryCat = categoryCols.firstOrNull { col ->
             val idx = input.columns.indexOf(col)
             val distinct = input.rows.map { it.getOrNull(idx).orEmpty() }.toSet().size
@@ -63,16 +70,23 @@ object AnalysisWorker {
             val numIdx = input.columns.indexOf(primaryNum)
             for (cat in categoryCols.take(3)) {
                 val catIdx = input.columns.indexOf(cat)
-                val grouped = mutableMapOf<String, Double>()
+                val groupedSums = mutableMapOf<String, Double>()
+                val groupedCounts = mutableMapOf<String, Int>()
                 for (row in input.rows) {
+                    val v = ValueParsers.parseNumber(row.getOrNull(numIdx).orEmpty()) ?: continue
                     val label = row.getOrNull(catIdx)?.trim().orEmpty().ifEmpty { "Unknown" }
-                    val v = ValueParsers.parseNumber(row.getOrNull(numIdx).orEmpty()) ?: 0.0
-                    grouped[label] = (grouped[label] ?: 0.0) + v
+                    groupedSums[label] = (groupedSums[label] ?: 0.0) + v
+                    groupedCounts[label] = (groupedCounts[label] ?: 0) + 1
+                }
+                val grouped = if (primaryIsNonSummable) {
+                    groupedSums.mapValues { (k, s) -> s / (groupedCounts[k] ?: 1) }
+                } else {
+                    groupedSums
                 }
                 val totalSum = grouped.values.sum().takeIf { abs(it) > 1e-9 } ?: 1.0
                 val sorted = grouped.entries.sortedByDescending { it.value }
                 topByCat[cat] = sorted.take(10).map { (lbl, value) ->
-                    RankedItem(lbl, value, (value / totalSum) * 100.0)
+                    RankedItem(lbl, value, if (primaryIsNonSummable) 0.0 else (value / totalSum) * 100.0)
                 }
                 if (cat == primaryCat && sorted.isNotEmpty()) {
                     bestPerformer = "${sorted.first().key} (${ValueParsers.formatCompact(sorted.first().value)})"
@@ -95,8 +109,9 @@ object AnalysisWorker {
                 val firstHalf = ordered.take(mid).map { it.second }.average()
                 val secondHalf = ordered.drop(mid).map { it.second }.average()
                 when {
-                    secondHalf > firstHalf * 1.04 -> "Upward"
-                    secondHalf < firstHalf * 0.96 -> "Downward"
+                    abs(firstHalf) < 1e-9 -> if (secondHalf > 0) "Upward" else if (secondHalf < 0) "Downward" else "Stable"
+                    secondHalf > firstHalf + abs(firstHalf) * 0.04 -> "Upward"
+                    secondHalf < firstHalf - abs(firstHalf) * 0.04 -> "Downward"
                     else -> "Stable"
                 }
             } else "Insufficient dates"
@@ -104,16 +119,32 @@ object AnalysisWorker {
 
         val insights = mutableListOf<String>()
         if (primaryNum != null) {
-            val totalVal = totals[primaryNum] ?: 0.0
-            insights.add("Total ${ValueParsers.toTitleCase(primaryNum.replace('_', ' '))}: ${ValueParsers.formatExact(totalVal)}")
-            changes.add(
-                DataChange(
-                    worker = WorkerName.ANALYSIS,
-                    type = "analysis_total",
-                    description = if (isUrdu) "کل ${primaryNum}: ${ValueParsers.formatCompact(totalVal)}" else "Calculated total $primaryNum: ${ValueParsers.formatCompact(totalVal)}",
-                    descriptionEn = "Calculated total $primaryNum: ${ValueParsers.formatExact(totalVal)}"
+            val niceName = ValueParsers.toTitleCase(primaryNum.replace('_', ' '))
+            if (primaryIsNonSummable) {
+                val nIdx = input.columns.indexOf(primaryNum)
+                val vals = input.rows.mapNotNull { ValueParsers.parseNumber(it.getOrNull(nIdx).orEmpty()) }
+                val avgVal = if (vals.isNotEmpty()) vals.average() else 0.0
+                insights.add("Average $niceName: ${ValueParsers.formatExact(avgVal)} (not summed)")
+                changes.add(
+                    DataChange(
+                        worker = WorkerName.ANALYSIS,
+                        type = "analysis_average",
+                        description = if (isUrdu) "اوسط $primaryNum: ${ValueParsers.formatCompact(avgVal)} (جمع نہیں کیا گیا)" else "Calculated average $primaryNum: ${ValueParsers.formatCompact(avgVal)} (non-summable)",
+                        descriptionEn = "Calculated average $primaryNum: ${ValueParsers.formatExact(avgVal)} (not summed)"
+                    )
                 )
-            )
+            } else {
+                val totalVal = totals[primaryNum] ?: 0.0
+                insights.add("Total $niceName: ${ValueParsers.formatExact(totalVal)}")
+                changes.add(
+                    DataChange(
+                        worker = WorkerName.ANALYSIS,
+                        type = "analysis_total",
+                        description = if (isUrdu) "کل ${primaryNum}: ${ValueParsers.formatCompact(totalVal)}" else "Calculated total $primaryNum: ${ValueParsers.formatCompact(totalVal)}",
+                        descriptionEn = "Calculated total $primaryNum: ${ValueParsers.formatExact(totalVal)}"
+                    )
+                )
+            }
         }
         if (bestPerformer != "—" && primaryCat != null) {
             insights.add("Top $primaryCat: $bestPerformer")
@@ -163,9 +194,11 @@ object StatisticsWorker {
         for (col in input.columns) {
             val t = types[col]
             if (t != ColumnType.NUMBER && t != ColumnType.CURRENCY) continue
+            if (ValueParsers.isIdentifierColumn(col)) continue
             val cIdx = input.columns.indexOf(col)
             val nums = input.rows.mapNotNull { ValueParsers.parseNumber(it.getOrNull(cIdx).orEmpty()) }
             if (nums.isEmpty()) continue
+            val isNonSummable = ValueParsers.isNonSummableColumn(col, t)
             val sorted = nums.sorted()
             val n = nums.size
             val sum = nums.sum()
@@ -174,19 +207,23 @@ object StatisticsWorker {
             val variance = nums.sumOf { (it - mean).pow(2) } / n
             val stdDev = sqrt(variance)
 
-            // Growth % first vs last period (grouped by YYYY-MM if dates present)
+            // Growth % first vs last period (grouped by YYYY-MM if dates present; average for non-summables)
             var growth: Double? = null
             val periodChanges = mutableListOf<Double>()
             if (dateIdx >= 0) {
-                val monthly = linkedMapOf<String, Double>()
+                val monthlySums = linkedMapOf<String, Double>()
+                val monthlyCounts = linkedMapOf<String, Int>()
                 input.rows.mapNotNull { row ->
                     val iso = ValueParsers.parseDateToIso(row.getOrNull(dateIdx).orEmpty()) ?: return@mapNotNull null
                     val v = ValueParsers.parseNumber(row.getOrNull(cIdx).orEmpty()) ?: return@mapNotNull null
                     iso.take(7) to v
                 }.sortedBy { it.first }.forEach { (ym, v) ->
-                    monthly[ym] = (monthly[ym] ?: 0.0) + v
+                    monthlySums[ym] = (monthlySums[ym] ?: 0.0) + v
+                    monthlyCounts[ym] = (monthlyCounts[ym] ?: 0) + 1
                 }
-                val vals = monthly.values.toList()
+                val vals = monthlySums.entries.map { (ym, s) ->
+                    if (isNonSummable) s / (monthlyCounts[ym] ?: 1) else s
+                }
                 if (vals.size >= 2) {
                     val first = vals.first()
                     val last = vals.last()
@@ -482,7 +519,9 @@ object PredictionWorker {
         val nIdx = input.columns.indexOf(numCol)
 
         // Group by period (YYYY-MM) if >= 6 distinct months, else keep sorted daily points
-        val monthly = sortedMapOf<String, Double>()
+        val monthlySum = sortedMapOf<String, Double>()
+        val monthlyCnt = sortedMapOf<String, Int>()
+        val isNonSummableTarget = ValueParsers.isNonSummableColumn(numCol, types[numCol] ?: ColumnType.NUMBER)
         val rawPairs = input.rows.mapNotNull { row ->
             val iso = ValueParsers.parseDateToIso(row.getOrNull(dIdx).orEmpty()) ?: return@mapNotNull null
             val v = ValueParsers.parseNumber(row.getOrNull(nIdx).orEmpty()) ?: return@mapNotNull null
@@ -491,16 +530,44 @@ object PredictionWorker {
 
         rawPairs.forEach { (iso, v) ->
             val ym = iso.take(7)
-            monthly[ym] = (monthly[ym] ?: 0.0) + v
+            monthlySum[ym] = (monthlySum[ym] ?: 0.0) + v
+            monthlyCnt[ym] = (monthlyCnt[ym] ?: 0) + 1
         }
 
-        val points: List<Pair<String, Double>> = if (monthly.size >= 6) {
-            monthly.entries.map { it.key to it.value }
+        // Exclude incomplete trailing month when it has markedly fewer observations than prior months
+        val monthlyKeys = monthlySum.keys.toList()
+        if (monthlyKeys.size >= 7) {
+            val priorCounts = monthlyKeys.dropLast(1).map { monthlyCnt[it] ?: 0 }.sorted()
+            val medianPrior = priorCounts[priorCounts.size / 2]
+            val lastKey = monthlyKeys.last()
+            val lastCount = monthlyCnt[lastKey] ?: 0
+            if (medianPrior >= 2 && lastCount <= medianPrior * 0.5) {
+                monthlySum.remove(lastKey)
+                monthlyCnt.remove(lastKey)
+                warnings.add(
+                    DataWarning(
+                        worker = WorkerName.PREDICTION,
+                        severity = WarningSeverity.INFO,
+                        message = "Excluded incomplete trailing period '$lastKey' ($lastCount row(s) vs median $medianPrior)."
+                    )
+                )
+            }
+        }
+
+        val points: List<Pair<String, Double>> = if (monthlySum.size >= 6) {
+            monthlySum.entries.map { (ym, s) ->
+                ym to (if (isNonSummableTarget) s / (monthlyCnt[ym] ?: 1) else s)
+            }
         } else {
             val daily = sortedMapOf<String, Double>()
-            rawPairs.forEach { (iso, v) -> daily[iso] = (daily[iso] ?: 0.0) + v }
-            if (daily.size >= 6) daily.entries.map { it.key to it.value }
-            else rawPairs
+            val dailyCnt = sortedMapOf<String, Int>()
+            rawPairs.forEach { (iso, v) ->
+                daily[iso] = (daily[iso] ?: 0.0) + v
+                dailyCnt[iso] = (dailyCnt[iso] ?: 0) + 1
+            }
+            if (daily.size >= 6) {
+                daily.entries.map { (d, s) -> d to (if (isNonSummableTarget) s / (dailyCnt[d] ?: 1) else s) }
+            } else rawPairs
         }
 
         if (points.size < 6) {
@@ -508,7 +575,7 @@ object PredictionWorker {
                 DataWarning(
                     worker = WorkerName.PREDICTION,
                     severity = WarningSeverity.INFO,
-                    message = "Prediction needs at least 6 time points (found ${points.size})."
+                    message = "Prediction needs at least 6 completed time points (found ${points.size})."
                 )
             )
             logs.add("Prediction: skipped (only ${points.size} points)")
@@ -516,9 +583,9 @@ object PredictionWorker {
         }
 
         // Hand-written ordinary least squares linear regression
-        val n = points.size.toDouble()
         val xs = points.indices.map { it.toDouble() }
         val ys = points.map { it.second }
+        val hasNegatives = ys.any { it < 0.0 }
         val meanX = xs.average()
         val meanY = ys.average()
         var sxx = 0.0
@@ -531,17 +598,26 @@ object PredictionWorker {
         val slope = if (abs(sxx) > 1e-12) sxy / sxx else 0.0
         val intercept = meanY - slope * meanX
 
-        // R^2 confidence
+        // Unclipped honest R² (negative R² means the trend line fits worse than the flat mean)
         val ssTot = ys.sumOf { (it - meanY).pow(2) }
         val ssRes = ys.indices.sumOf { i ->
             val pred = slope * xs[i] + intercept
             (ys[i] - pred).pow(2)
         }
-        val r2 = if (ssTot > 1e-12) (1.0 - (ssRes / ssTot)).coerceIn(0.0, 1.0) else 0.0
+        val r2 = if (ssTot > 1e-12) 1.0 - (ssRes / ssTot) else 0.0
         val confidence = when {
             r2 >= 0.7 -> ConfidenceLevel.HIGH
             r2 >= 0.35 -> ConfidenceLevel.MEDIUM
             else -> ConfidenceLevel.LOW
+        }
+        if (confidence == ConfidenceLevel.LOW) {
+            warnings.add(
+                DataWarning(
+                    worker = WorkerName.PREDICTION,
+                    severity = WarningSeverity.MEDIUM,
+                    message = "Low forecast reliability (R² = ${String.format(Locale.ROOT, "%.2f", r2)}). Treat projections with caution."
+                )
+            )
         }
 
         // Series with 3-period and 6-period moving averages
@@ -560,13 +636,25 @@ object PredictionWorker {
             )
         }
 
-        // Forecast next 1-3 periods
+        // Forecast next 1-3 periods without silently clamping valid negative trends
         val forecastList = mutableListOf<Pair<String, Double>>()
         val periods = options.forecastPeriods.coerceIn(1, 3)
         for (k in 1..periods) {
             val futureX = points.size - 1 + k
             val label = "Forecast +$k"
-            val value = (slope * futureX + intercept).coerceAtLeast(0.0)
+            val rawPred = slope * futureX + intercept
+            val value = if (!hasNegatives && rawPred < 0.0) {
+                if (k == 1) {
+                    warnings.add(
+                        DataWarning(
+                            worker = WorkerName.PREDICTION,
+                            severity = WarningSeverity.INFO,
+                            message = "Downward linear trend crosses zero; showing honest extrapolated value."
+                        )
+                    )
+                }
+                rawPred
+            } else rawPred
             forecastList.add(label to value)
             series.add(
                 ForecastPoint(

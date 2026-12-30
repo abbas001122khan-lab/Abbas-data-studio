@@ -155,23 +155,29 @@ object CleaningWorker {
             logs.add("Cleaning: removed $emptyRowCount empty rows")
         }
 
-        // 2. Remove fully empty columns
-        val keepColIndices = input.columns.indices.filter { cIdx ->
-            nonEmptyRows.any { row -> row.getOrNull(cIdx)?.isNotBlank() == true }
-        }
-        val removedColNames = input.columns.indices.filterNot { it in keepColIndices }.map { input.columns[it] }
-        val colsAfterDrop = keepColIndices.map { input.columns[it] }
-        var rowsAfterDrop = nonEmptyRows.map { row -> keepColIndices.map { row.getOrNull(it).orEmpty() } }
-        if (removedColNames.isNotEmpty()) {
-            changes.add(
-                DataChange(
-                    worker = WorkerName.CLEANING,
-                    type = "remove_empty_cols",
-                    description = if (isUrdu) "${removedColNames.size} خالی کالم ہٹائے گئے" else "Removed ${removedColNames.size} empty columns",
-                    descriptionEn = "Removed ${removedColNames.size} empty columns: ${removedColNames.joinToString(", ")}"
+        val colsAfterDrop: List<String>
+        var rowsAfterDrop: List<List<String>>
+        if (options.dropEmptyRowsCols) {
+            val keepColIndices = input.columns.indices.filter { cIdx ->
+                nonEmptyRows.any { row -> row.getOrNull(cIdx)?.isNotBlank() == true }
+            }
+            val removedColNames = input.columns.indices.filterNot { it in keepColIndices }.map { input.columns[it] }
+            colsAfterDrop = keepColIndices.map { input.columns[it] }
+            rowsAfterDrop = nonEmptyRows.map { row -> keepColIndices.map { row.getOrNull(it).orEmpty() } }
+            if (removedColNames.isNotEmpty()) {
+                changes.add(
+                    DataChange(
+                        worker = WorkerName.CLEANING,
+                        type = "remove_empty_cols",
+                        description = if (isUrdu) "${removedColNames.size} خالی کالم ہٹائے گئے" else "Removed ${removedColNames.size} empty columns",
+                        descriptionEn = "Removed ${removedColNames.size} empty columns: ${removedColNames.joinToString(", ")}"
+                    )
                 )
-            )
-            logs.add("Cleaning: removed ${removedColNames.size} empty columns")
+                logs.add("Cleaning: removed ${removedColNames.size} empty columns")
+            }
+        } else {
+            colsAfterDrop = input.columns.toList()
+            rowsAfterDrop = nonEmptyRows
         }
 
         // 3. Remove exact duplicate rows
@@ -199,61 +205,81 @@ object CleaningWorker {
             }
         }
 
-        // 4. Infer column types & compute imputation fills
+        // 4. Infer column types & respect explicit fillEmptyCells option (default: false — never invent data silently)
         val interim = DataFrame(colsAfterDrop, rowsAfterDrop, input.sheetName)
         val types = ValueParsers.inferColumnTypes(interim)
-        val colFillValues = mutableMapOf<Int, String>()
-
-        colsAfterDrop.forEachIndexed { cIdx, colName ->
-            val colValues = rowsAfterDrop.map { it.getOrNull(cIdx).orEmpty().trim() }
-            val nonBlank = colValues.filter { it.isNotEmpty() }
-            when (types[colName]) {
-                ColumnType.NUMBER, ColumnType.CURRENCY -> {
-                    val nums = nonBlank.mapNotNull { ValueParsers.parseNumber(it) }
-                    if (nums.isNotEmpty()) {
-                        val mean = nums.average()
-                        colFillValues[cIdx] = String.format(Locale.ROOT, "%.2f", mean).removeSuffix(".00")
-                    } else {
-                        colFillValues[cIdx] = "0"
-                    }
-                }
-                ColumnType.DATE -> {
-                    colFillValues[cIdx] = nonBlank.firstOrNull() ?: "Unknown"
-                }
-                else -> {
-                    val mode = nonBlank.groupingBy { it }.eachCount().maxByOrNull { it.value }?.key
-                    colFillValues[cIdx] = mode ?: "Unknown"
-                }
-            }
-        }
-
-        // Fill empty cells (for DATE, prefer nearest non-blank row date)
-        var filledCells = 0
         val mutableRows = rowsAfterDrop.map { it.toMutableList() }.toMutableList()
+        var totalBlankCells = 0
         for (rIdx in mutableRows.indices) {
             for (cIdx in colsAfterDrop.indices) {
-                if (mutableRows[rIdx][cIdx].isBlank()) {
-                    val colName = colsAfterDrop[cIdx]
-                    val fill = if (types[colName] == ColumnType.DATE) {
-                        findNearestNonBlank(mutableRows, rIdx, cIdx) ?: colFillValues[cIdx] ?: "Unknown"
-                    } else {
-                        colFillValues[cIdx] ?: "Unknown"
-                    }
-                    mutableRows[rIdx][cIdx] = fill
-                    filledCells++
-                }
+                if (mutableRows[rIdx][cIdx].isBlank()) totalBlankCells++
             }
         }
-        if (filledCells > 0) {
-            changes.add(
-                DataChange(
+
+        if (options.fillEmptyCells && totalBlankCells > 0) {
+            val colFillValues = mutableMapOf<Int, String>()
+            colsAfterDrop.forEachIndexed { cIdx, colName ->
+                if (ValueParsers.isIdentifierColumn(colName)) return@forEachIndexed
+                val colValues = rowsAfterDrop.map { it.getOrNull(cIdx).orEmpty().trim() }
+                val nonBlank = colValues.filter { it.isNotEmpty() }
+                when (types[colName]) {
+                    ColumnType.NUMBER, ColumnType.CURRENCY -> {
+                        val nums = nonBlank.mapNotNull { ValueParsers.parseNumber(it) }
+                        if (nums.isNotEmpty()) {
+                            val mean = nums.average()
+                            colFillValues[cIdx] = String.format(Locale.ROOT, "%.2f", mean).removeSuffix(".00")
+                        }
+                    }
+                    ColumnType.DATE -> {
+                        nonBlank.firstOrNull()?.let { colFillValues[cIdx] = it }
+                    }
+                    else -> {
+                        nonBlank.groupingBy { it }.eachCount().maxByOrNull { it.value }?.key?.let {
+                            colFillValues[cIdx] = it
+                        }
+                    }
+                }
+            }
+
+            var filledCells = 0
+            for (rIdx in mutableRows.indices) {
+                for (cIdx in colsAfterDrop.indices) {
+                    if (mutableRows[rIdx][cIdx].isBlank()) {
+                        val colName = colsAfterDrop[cIdx]
+                        if (ValueParsers.isIdentifierColumn(colName)) continue
+                        val fill = if (types[colName] == ColumnType.DATE) {
+                            findNearestNonBlank(mutableRows, rIdx, cIdx) ?: colFillValues[cIdx]
+                        } else {
+                            colFillValues[cIdx]
+                        }
+                        if (fill != null) {
+                            mutableRows[rIdx][cIdx] = fill
+                            filledCells++
+                        }
+                    }
+                }
+            }
+            if (filledCells > 0) {
+                changes.add(
+                    DataChange(
+                        worker = WorkerName.CLEANING,
+                        type = "fill_empty_cells",
+                        description = if (isUrdu) "$filledCells خالی سیل پر کیے گئے (اوسط / موڈ / قریبی تاریخ)" else "Filled $filledCells empty cells (mean/mode/nearest date)",
+                        descriptionEn = "Filled $filledCells empty cells using mean/mode/nearest date"
+                    )
+                )
+                logs.add("Cleaning: filled $filledCells empty cells")
+            }
+        } else if (totalBlankCells > 0) {
+            warnings.add(
+                DataWarning(
                     worker = WorkerName.CLEANING,
-                    type = "fill_empty_cells",
-                    description = if (isUrdu) "$filledCells خالی سیل پر کیے گئے (اوسط / موڈ / قریبی تاریخ)" else "Filled $filledCells empty cells (mean/mode/nearest date)",
-                    descriptionEn = "Filled $filledCells empty cells using mean/mode/nearest date"
+                    severity = WarningSeverity.INFO,
+                    message = "Kept $totalBlankCells blank cell(s) unchanged (no silent imputation).",
+                    fixable = false
                 )
             )
-            logs.add("Cleaning: filled $filledCells empty cells")
+            logs.add("Cleaning: preserved $totalBlankCells blank cells unchanged")
         }
 
         // 5. Warnings: negative prices, future dates (> today + 1 year), outliers (> 100x median)
@@ -360,6 +386,16 @@ object FormattingWorker {
             val colType = types[colName] ?: ColumnType.TEXT
             val colValues = rows.map { it.getOrNull(cIdx).orEmpty() }
             val preferMonthFirst = ValueParsers.detectPreferMonthFirst(colValues)
+            if (colType == ColumnType.DATE && ValueParsers.isAmbiguousDateFormat(colValues)) {
+                warnings.add(
+                    DataWarning(
+                        worker = WorkerName.FORMATTING,
+                        severity = WarningSeverity.INFO,
+                        message = "Column '$colName' has ambiguous DD/MM vs MM/DD dates (defaulted to DD/MM).",
+                        fixable = false
+                    )
+                )
+            }
             val isNameCol = listOf("name", "customer", "client", "city", "country", "product", "category", "channel").any {
                 colName.lowercase(Locale.ROOT).contains(it)
             }
@@ -368,7 +404,7 @@ object FormattingWorker {
                 val raw = row.getOrNull(cIdx).orEmpty()
                 when (colType) {
                     ColumnType.DATE -> {
-                        val iso = ValueParsers.parseDateToIso(raw, preferMonthFirst)
+                        val iso = ValueParsers.parseDateToIso(raw, preferMonthFirst, allowExcelSerial = false)
                         if (iso != null && iso != raw) {
                             row[cIdx] = iso
                             fixedDates++

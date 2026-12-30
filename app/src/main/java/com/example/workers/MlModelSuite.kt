@@ -55,22 +55,22 @@ enum class MlModelType(
         bestForUr = "ایک جیسے ریکارڈز کے گروپس سے پیشگوئی کے لیے"
     ),
     HIST_GBDT_LIGHT(
-        label = "LightGBM-Style Hist GBDT",
-        family = "Boosting",
-        bestForEn = "Fast, accurate modeling on large tabular datasets",
-        bestForUr = "بڑے ڈیٹا سیٹس پر تیز اور درست پیشگوئی کے لیے"
+        label = "LightGBM-Style Hist GBDT (built-in)",
+        family = "Boosting (Built-in)",
+        bestForEn = "Fast, accurate modeling on large tabular datasets (pure Kotlin, not native LightGBM)",
+        bestForUr = "بڑے ڈیٹا سیٹس پر تیز اور درست پیشگوئی (بلٹ اِن ماڈل)"
     ),
     REG_GBDT_XGB(
-        label = "XGBoost-Style Reg. GBDT",
-        family = "Boosting",
-        bestForEn = "All-round champion for structured business tables",
-        bestForUr = "زیادہ تر بزنس اور سیلز ٹیبلز کے لیے بہترین آل راؤنڈر"
+        label = "XGBoost-Style Reg. GBDT (built-in)",
+        family = "Boosting (Built-in)",
+        bestForEn = "All-round champion for structured business tables (pure Kotlin, not native XGBoost)",
+        bestForUr = "زیادہ تر بزنس اور سیلز ٹیبلز کے لیے آل راؤنڈر (بلٹ اِن ماڈل)"
     ),
     CAT_NATIVE_BOOST(
-        label = "CatBoost-Style Cat GBDT",
-        family = "Boosting",
-        bestForEn = "Datasets rich in category/text columns",
-        bestForUr = "کیٹیگری اور ٹیکسٹ کالمز زیادہ ہونے پر بہترین"
+        label = "CatBoost-Style Cat GBDT (built-in)",
+        family = "Boosting (Built-in)",
+        bestForEn = "Datasets rich in category/text columns (pure Kotlin, not native CatBoost)",
+        bestForUr = "کیٹیگری اور ٹیکسٹ کالمز زیادہ ہونے پر بہترین (بلٹ اِن ماڈل)"
     )
 }
 
@@ -296,7 +296,7 @@ object MlModelSuite {
             when {
                 liftOverLinear >= 5 -> append("It beat Linear Regression by +$liftOverLinear% — showing non-linear patterns in your dataset.")
                 winner.modelType == MlModelType.LINEAR_OLS || winner.modelType == MlModelType.RIDGE_L2 || winner.modelType == MlModelType.LASSO_L1 ->
-                    append("Your data follows a clean linear relationship, so a simpler regularized model gives high accuracy without overfitting.")
+                    append("Your data follows a clean linear relationship, so a simpler regularized model achieves strong R² fit without overfitting.")
                 catSharePct >= 40 -> append("Your table contains many category columns, giving boosting models a strong edge.")
                 else -> append("It delivered the lowest prediction error with strong generalization across the 80/20 split.")
             }
@@ -306,7 +306,7 @@ object MlModelSuite {
             when {
                 liftOverLinear >= 5 -> append("اس نے لینئیر ماڈل کے مقابلے میں +$liftOverLinear% بہتر نتیجہ دیا، یعنی آپ کے ڈیٹا میں گہرے اور پیچیدہ پیٹرن موجود ہیں۔")
                 winner.modelType == MlModelType.LINEAR_OLS || winner.modelType == MlModelType.RIDGE_L2 || winner.modelType == MlModelType.LASSO_L1 ->
-                    append("آپ کا ڈیٹا سیدھا اور صاف ہے، اس لیے سادہ ماڈل بغیر اوورفٹنگ کے بہترین ایکوریسی دے رہا ہے۔")
+                    append("آپ کا ڈیٹا سیدھا اور صاف ہے، اس لیے سادہ ماڈل بغیر اوورفٹنگ کے مضبوط R² فٹ دے رہا ہے۔")
                 catSharePct >= 40 -> append("آپ کی فائل میں کیٹیگری کالمز زیادہ ہیں اس لیے یہ ماڈل بہترین انتخاب ہے۔")
                 else -> append("اس نے 80/20 ٹیسٹ پر سب سے کم غلطی اور مضبوط ترین پیشگوئی دی۔")
             }
@@ -345,6 +345,7 @@ object MlModelSuite {
         for ((cIdx, col) in frame.columns.withIndex()) {
             if (cIdx == targetIdx) continue
             val vals = sampled.map { frame.rows[it].getOrNull(cIdx)?.trim().orEmpty() }
+            if (ValueParsers.isIdentifierColumn(col, vals.take(150))) continue
             val numCnt = vals.count { ValueParsers.parseNumber(it) != null }
             val uniq = vals.filter { it.isNotEmpty() }.toSet().size
             if (numCnt >= sampled.size * 0.55 && uniq >= 2) {
@@ -388,6 +389,7 @@ object MlModelSuite {
                     xTest[i][f] = (v - mean) / sd
                 }
             } else {
+                // Smoothed leave-one-out target encoding on training rows (prevents self-leakage)
                 val groupSum = mutableMapOf<String, Double>()
                 val groupCnt = mutableMapOf<String, Int>()
                 trainRows.forEachIndexed { i, rIdx ->
@@ -395,16 +397,19 @@ object MlModelSuite {
                     groupSum[key] = (groupSum[key] ?: 0.0) + yTrain[i]
                     groupCnt[key] = (groupCnt[key] ?: 0) + 1
                 }
-                fun encode(key: String): Double =
+                fun encodeTest(key: String): Double =
                     ((groupSum[key] ?: 0.0) + 5.0 * globalMean) / ((groupCnt[key] ?: 0) + 5.0)
                 val rawTr = DoubleArray(trainRows.size) { i ->
-                    encode(frame.rows[trainRows[i]].getOrNull(cIdx)?.trim().orEmpty().lowercase(Locale.ROOT))
+                    val key = frame.rows[trainRows[i]].getOrNull(cIdx)?.trim().orEmpty().lowercase(Locale.ROOT)
+                    val s = (groupSum[key] ?: 0.0) - yTrain[i]
+                    val c = ((groupCnt[key] ?: 1) - 1).coerceAtLeast(0)
+                    (s + 5.0 * globalMean) / (c + 5.0)
                 }
                 val mean = rawTr.average()
                 val sd = sqrt(rawTr.map { (it - mean) * (it - mean) }.average()).let { if (it > 1e-9) it else 1.0 }
                 for (i in trainRows.indices) xTrain[i][f] = (rawTr[i] - mean) / sd
                 for (i in testRows.indices) {
-                    val v = encode(frame.rows[testRows[i]].getOrNull(cIdx)?.trim().orEmpty().lowercase(Locale.ROOT))
+                    val v = encodeTest(frame.rows[testRows[i]].getOrNull(cIdx)?.trim().orEmpty().lowercase(Locale.ROOT))
                     xTest[i][f] = (v - mean) / sd
                 }
             }
@@ -660,7 +665,7 @@ object MlModelSuite {
             ssTot += (yTrue[i] - yMean) * (yTrue[i] - yMean)
             absSum += abs(err)
         }
-        val r2 = if (ssTot > 1e-12) (1.0 - ssRes / ssTot).coerceIn(0.0, 1.0) else 0.0
+        val r2 = if (ssTot > 1e-12) 1.0 - (ssRes / ssTot) else 0.0
         val rmse = sqrt(ssRes / yTrue.size.coerceAtLeast(1))
         val mae = absSum / yTrue.size.coerceAtLeast(1)
         return Triple(r2, rmse, mae)

@@ -31,7 +31,8 @@ object CsvParser {
      */
     fun parseFile(file: File, sheetName: String = "CSV"): DataFrame {
         if (!file.exists() || file.length() == 0L) return DataFrame.EMPTY
-        val sampleLines = BufferedReader(InputStreamReader(FileInputStream(file), Charsets.UTF_8), 16 * 1024).use { br ->
+        val charset = detectCharset(file)
+        val sampleLines = BufferedReader(InputStreamReader(FileInputStream(file), charset), 16 * 1024).use { br ->
             val sb = StringBuilder()
             repeat(5) {
                 val line = br.readLine() ?: return@repeat
@@ -40,8 +41,33 @@ object CsvParser {
             sb.toString()
         }
         val delimiter = detectDelimiterFromText(sampleLines)
-        return BufferedReader(InputStreamReader(FileInputStream(file), Charsets.UTF_8), 64 * 1024).use { reader ->
+        return BufferedReader(InputStreamReader(FileInputStream(file), charset), 64 * 1024).use { reader ->
             parseReader(reader, delimiter, sheetName)
+        }
+    }
+
+    private fun detectCharset(file: File): java.nio.charset.Charset {
+        val header = ByteArray(minOf(4096L, file.length()).toInt())
+        val read = FileInputStream(file).use { it.read(header) }
+        if (read <= 0) return Charsets.UTF_8
+        if (read >= 3 && header[0] == 0xEF.toByte() && header[1] == 0xBB.toByte() && header[2] == 0xBF.toByte()) {
+            return Charsets.UTF_8
+        }
+        if (read >= 2 && header[0] == 0xFF.toByte() && header[1] == 0xFE.toByte()) {
+            return Charsets.UTF_16LE
+        }
+        if (read >= 2 && header[0] == 0xFE.toByte() && header[1] == 0xFF.toByte()) {
+            return Charsets.UTF_16BE
+        }
+        // Validate sample bytes strictly as UTF-8; fall back to Windows-1252 if invalid multibyte sequence found
+        return try {
+            val decoder = Charsets.UTF_8.newDecoder()
+                .onMalformedInput(java.nio.charset.CodingErrorAction.REPORT)
+                .onUnmappableCharacter(java.nio.charset.CodingErrorAction.REPORT)
+            decoder.decode(java.nio.ByteBuffer.wrap(header, 0, read))
+            Charsets.UTF_8
+        } catch (_: Exception) {
+            runCatching { java.nio.charset.Charset.forName("windows-1252") }.getOrDefault(Charsets.ISO_8859_1)
         }
     }
 
@@ -91,14 +117,23 @@ object CsvParser {
     }
 
     private fun detectDelimiterFromText(sampleLines: String): Char {
-        val commaCount = sampleLines.count { it == ',' }
-        val semiCount = sampleLines.count { it == ';' }
-        val tabCount = sampleLines.count { it == '\t' }
-        return when {
-            tabCount > commaCount && tabCount > semiCount -> '\t'
-            semiCount > commaCount -> ';'
-            else -> ','
+        var commaCount = 0
+        var semiCount = 0
+        var tabCount = 0
+        var pipeCount = 0
+        var inQuotes = false
+        for (ch in sampleLines) {
+            when {
+                ch == '"' -> inQuotes = !inQuotes
+                !inQuotes && ch == ',' -> commaCount++
+                !inQuotes && ch == ';' -> semiCount++
+                !inQuotes && ch == '\t' -> tabCount++
+                !inQuotes && ch == '|' -> pipeCount++
+            }
         }
+        val counts = listOf(',' to commaCount, ';' to semiCount, '\t' to tabCount, '|' to pipeCount)
+        val best = counts.maxByOrNull { it.second }
+        return if (best != null && best.second > 0) best.first else ','
     }
 
     private fun parseReader(reader: Reader, delimiter: Char, sheetName: String): DataFrame {

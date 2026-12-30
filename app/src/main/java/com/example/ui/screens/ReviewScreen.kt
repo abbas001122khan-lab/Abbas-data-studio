@@ -891,7 +891,7 @@ private fun MlLabCard(ml: com.example.workers.MlLabReport, isUrdu: Boolean) {
                                 )
                             }
                             Text(
-                                "${rec.accuracyPercent}% fit",
+                                "R² = ${String.format(java.util.Locale.ROOT, "%.2f", rec.rSquared)}",
                                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
                                 color = StudioTheme.colors.success
                             )

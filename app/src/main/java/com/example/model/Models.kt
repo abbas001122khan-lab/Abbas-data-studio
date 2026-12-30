@@ -171,6 +171,8 @@ data class WorkerOptions(
     val languageCode: String = "en",
     val removeDuplicates: Boolean = true,
     val fixPricesAndDates: Boolean = true,
+    val fillEmptyCells: Boolean = false,
+    val dropEmptyRowsCols: Boolean = true,
     val clientInstructions: String = "",
     val forecastPeriods: Int = 3
 )

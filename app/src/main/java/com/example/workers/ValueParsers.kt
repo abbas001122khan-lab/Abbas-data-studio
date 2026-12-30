@@ -13,7 +13,10 @@ import kotlin.math.abs
 
 object ValueParsers {
 
-    private val currencySymbols = Regex("[$€£¥₹₨]|\\bRs\\.?\\b|\\bPKR\\b|\\bUSD\\b|\\bINR\\b", RegexOption.IGNORE_CASE)
+    private val currencySymbols = Regex(
+        "[$€£¥₹₨৳]|د\\.إ|ر\\.س|(?:\\bRs\\.?|\\bPKR\\.?|\\bUSD\\.?|\\bINR\\.?|\\bEUR\\.?|\\bGBP\\.?|\\bAED\\.?|\\bSAR\\.?|\\bCAD\\.?|\\bAUD\\.?)(?![A-Za-z])",
+        RegexOption.IGNORE_CASE
+    )
     private val monthNames = mapOf(
         "jan" to 1, "january" to 1,
         "feb" to 2, "february" to 2,
@@ -42,10 +45,11 @@ object ValueParsers {
     }
 
     /**
-     * Strips $, Rs, ₨, ₹, €, £, ¥, commas, spaces; handles (123) = -123 and percentages.
+     * Strips currency symbols/codes ($, Rs., PKR, ₨, ₹, €, £, ¥, AED, SAR, etc.), commas, spaces;
+     * handles (123) = -123, Unicode minus (−), and percentages.
      */
     fun parseNumber(raw: String): Double? {
-        var s = raw.trim()
+        var s = raw.trim().replace('\u00A0', ' ').replace('−', '-')
         if (s.isEmpty()) return null
         val isNegativeParen = s.startsWith("(") && s.endsWith(")")
         if (isNegativeParen) s = s.substring(1, s.length - 1).trim()
@@ -55,7 +59,7 @@ object ValueParsers {
             .replace(",", "")
             .replace(" ", "")
             .trim()
-        if (s.isEmpty() || s == "-" || s == ".") return null
+        if (s.isEmpty() || s == "-" || s == "." || s == "+") return null
         val parsed = s.toDoubleOrNull() ?: return null
         if (!parsed.isFinite()) return null
         var result = if (isNegativeParen) -abs(parsed) else parsed
@@ -65,9 +69,14 @@ object ValueParsers {
 
     /**
      * Parses ISO 8601, DD/MM/YYYY, MM/DD/YYYY (auto-detect), DD-MM-YYYY, DD.MM.YYYY,
-     * "12 Jan 2024", "Jan 12, 2024", and Excel serial numbers (e.g. 45296 -> 2024-01-05).
+     * "12 Jan 2024", "Jan 12, 2024", and (ONLY when explicitly opted in via allowExcelSerial = true)
+     * Excel serial numbers (e.g. 45296 -> 2024-01-05).
      */
-    fun parseDateToIso(raw: String, preferMonthFirst: Boolean = false): String? {
+    fun parseDateToIso(
+        raw: String,
+        preferMonthFirst: Boolean = false,
+        allowExcelSerial: Boolean = false
+    ): String? {
         val s = raw.trim()
         if (s.isEmpty()) return null
 
@@ -105,15 +114,17 @@ object ValueParsers {
             if (isValidDate(y, mo, d)) return formatIso(y, mo, d)
         }
 
-        excelSerialRegex.matchEntire(s)?.let {
-            val serial = s.toDoubleOrNull()?.toInt() ?: return null
-            if (serial in 25569..73050) { // roughly 1970..2099
-                val cal = GregorianCalendar(1899, Calendar.DECEMBER, 30)
-                cal.add(Calendar.DAY_OF_YEAR, serial)
-                val y = cal.get(Calendar.YEAR)
-                val mo = cal.get(Calendar.MONTH) + 1
-                val d = cal.get(Calendar.DAY_OF_MONTH)
-                return formatIso(y, mo, d)
+        if (allowExcelSerial) {
+            excelSerialRegex.matchEntire(s)?.let {
+                val serial = s.toDoubleOrNull()?.toInt() ?: return null
+                if (serial in 25569..73050) { // roughly 1970..2099
+                    val cal = GregorianCalendar(1899, Calendar.DECEMBER, 30)
+                    cal.add(Calendar.DAY_OF_YEAR, serial)
+                    val y = cal.get(Calendar.YEAR)
+                    val mo = cal.get(Calendar.MONTH) + 1
+                    val d = cal.get(Calendar.DAY_OF_MONTH)
+                    if (isValidDate(y, mo, d)) return formatIso(y, mo, d)
+                }
             }
         }
         return null
@@ -145,6 +156,89 @@ object ValueParsers {
         return secondGreater > firstGreater
     }
 
+    /**
+     * Returns true when slash/dash numeric dates exist and NONE has a component > 12,
+     * meaning DD/MM/YYYY vs MM/DD/YYYY cannot be determined unambiguously.
+     */
+    fun isAmbiguousDateFormat(values: List<String>): Boolean {
+        var sawSlashDate = false
+        for (v in values) {
+            val m = dmySlashRegex.matchEntire(v.trim()) ?: continue
+            val a = m.groupValues[1].toIntOrNull() ?: continue
+            val b = m.groupValues[2].toIntOrNull() ?: continue
+            sawSlashDate = true
+            if (a > 12 || b > 12) return false
+        }
+        return sawSlashDate
+    }
+
+    private fun hasLeadingZeroCode(raw: String): Boolean {
+        val s = raw.trim()
+        if (s.length < 2 || !s.startsWith("0")) return false
+        if (s[1] == '.' || s[1] == ',' || s[1] == ' ') return false
+        return s.all { it.isDigit() || it == '-' }
+    }
+
+    fun isIdentifierColumn(colName: String, sample: List<String> = emptyList()): Boolean {
+        val n = colName.trim().lowercase(Locale.ROOT)
+        val tokens = n.split(Regex("[\\s_\\-]+")).filter { it.isNotEmpty() }.toSet()
+        val idTokens = setOf(
+            "id", "ids", "uuid", "guid", "sku", "code", "barcode", "isbn",
+            "phone", "mobile", "tel", "cell", "contact", "whatsapp",
+            "zip", "zipcode", "postal", "postcode", "cnic", "ssn", "tin", "ntn",
+            "roll", "reg", "registration", "invoice", "receipt", "ticket", "ref",
+            "serial", "tracking", "pin", "passport", "license",
+            "شناختی", "فون", "موبائل", "نمبرشمار", "کوڈ", "پوسٹل", "آئی_ڈی"
+        )
+        val idSubstrings = listOf(
+            "phone_no", "mobile_no", "order_id", "customer_id", "user_id", "emp_id",
+            "employee_id", "student_id", "patient_id", "product_id", "item_id",
+            "invoice_no", "roll_no", "reg_no", "account_no", "acc_no", "zip_code",
+            "postal_code", "tracking_no", "cnic_no", "serial_no", "ref_no", "id_number"
+        )
+        if (tokens.any { it in idTokens } || idSubstrings.any { n.contains(it) }) {
+            // Avoid falsely matching words like "price" or "paid" or "idea"
+            return true
+        }
+        if (sample.isNotEmpty()) {
+            val nonBlank = sample.map { it.trim() }.filter { it.isNotEmpty() }
+            if (nonBlank.isNotEmpty()) {
+                val leadingZeroCount = nonBlank.count { hasLeadingZeroCode(it) }
+                if (leadingZeroCount.toDouble() / nonBlank.size >= 0.35) return true
+            }
+        }
+        return false
+    }
+
+    /**
+     * Returns true when a column represents a per-unit rate, demographic attribute,
+     * score, ratio, year, or identifier that MUST NOT be summed into a total.
+     */
+    fun isNonSummableColumn(colName: String, type: ColumnType = ColumnType.NUMBER): Boolean {
+        if (type == ColumnType.DATE || type == ColumnType.TEXT || type == ColumnType.BOOLEAN || type == ColumnType.EMPTY) {
+            return true
+        }
+        val n = colName.trim().lowercase(Locale.ROOT)
+        if (isIdentifierColumn(n)) return true
+        val tokens = n.split(Regex("[\\s_\\-]+")).filter { it.isNotEmpty() }.toSet()
+        val nonSumTokens = setOf(
+            "age", "rating", "rate", "ratio", "percent", "percentage", "pct", "gpa", "cgpa",
+            "bmi", "temp", "temperature", "year", "month", "day", "rank", "index",
+            "latitude", "longitude", "lat", "lng", "lon", "margin", "ctr", "cpc", "cpm",
+            "discount", "probability", "prob", "efficiency", "score", "marks", "grade",
+            "عمر", "ریٹنگ", "فیصد", "سال", "درجہ"
+        )
+        if (tokens.any { it in nonSumTokens }) return true
+        val nonSumPhrases = listOf(
+            "unit price", "unit_price", "price per", "price_per", "cost per", "cost_per",
+            "rate per", "rate_per", "avg ", "avg_", "average", "mean_", "median_",
+            "conversion rate", "growth rate", "tax rate", "interest rate", "unit cost",
+            "unit_cost", "selling price", "selling_price", "item price", "item_price",
+            "فی قیمت", "یونٹ قیمت"
+        )
+        return nonSumPhrases.any { n.contains(it) }
+    }
+
     fun inferColumnTypes(frame: DataFrame): Map<String, ColumnType> {
         val result = mutableMapOf<String, ColumnType>()
         for ((colIdx, colName) in frame.columns.withIndex()) {
@@ -158,15 +252,23 @@ object ValueParsers {
             val sample = nonBlank.take(150)
             val total = sample.size.toDouble()
             val currencyHits = sample.count { looksLikeCurrency(it) && parseNumber(it) != null }
-            val dateHits = sample.count { parseDateToIso(it) != null }
+            val nameLower = colName.lowercase(Locale.ROOT)
+            val nameSuggestsDate = listOf("date", "time", "day", "month", "dob", "created", "order_date", "تاریخ", "دن", "مہینہ").any { nameLower.contains(it) }
+            val nameSuggestsCurrency = listOf("price", "amount", "revenue", "sales", "profit", "cost", "salary", "fee", "total", "budget", "usd", "pkr", "rs", "قیمت", "فروخت", "آمدنی", "منافع", "تنخواہ", "خرچ", "کل").any { nameLower.contains(it) }
+
+            // Preserve identifiers, phones, zip codes, SKUs, and leading-zero codes as TEXT
+            if (isIdentifierColumn(colName, sample) && currencyHits / total < 0.45) {
+                result[colName] = ColumnType.TEXT
+                continue
+            }
+
+            val dateHits = sample.count { parseDateToIso(it, allowExcelSerial = nameSuggestsDate) != null }
             val numHits = sample.count { parseNumber(it) != null }
             val boolHits = sample.count {
                 it.equals("true", true) || it.equals("false", true) ||
-                    it.equals("yes", true) || it.equals("no", true)
+                    it.equals("yes", true) || it.equals("no", true) ||
+                    it == "ہاں" || it == "نہیں"
             }
-            val nameLower = colName.lowercase(Locale.ROOT)
-            val nameSuggestsCurrency = listOf("price", "amount", "revenue", "sales", "profit", "cost", "salary", "fee", "total", "budget", "usd", "pkr").any { nameLower.contains(it) }
-            val nameSuggestsDate = listOf("date", "time", "day", "month", "year", "dob", "created", "order_date").any { nameLower.contains(it) }
 
             result[colName] = when {
                 (currencyHits / total >= 0.45) || (nameSuggestsCurrency && numHits / total >= 0.6) -> ColumnType.CURRENCY
@@ -182,13 +284,13 @@ object ValueParsers {
     fun detectDomain(columns: List<String>): String {
         val joined = columns.joinToString(" ") { it.lowercase(Locale.ROOT) }
         return when {
-            listOf("sale", "product", "order", "revenue", "profit", "customer", "qty", "quantity", "invoice").count { joined.contains(it) } >= 2 -> "Sales Data"
-            listOf("student", "grade", "marks", "gpa", "school", "class", "attendance", "exam", "course").count { joined.contains(it) } >= 2 -> "Education / Students"
-            listOf("employee", "salary", "department", "hire", "hr", "staff", "role", "leave").count { joined.contains(it) } >= 2 -> "HR / Employees"
-            listOf("expense", "income", "budget", "account", "tax", "ledger", "balance", "transaction").count { joined.contains(it) } >= 2 -> "Finance / Accounting"
-            listOf("stock", "inventory", "sku", "warehouse", "supplier", "item", "reorder").count { joined.contains(it) } >= 2 -> "Inventory"
-            listOf("patient", "diagnosis", "hospital", "doctor", "medicine", "clinic").count { joined.contains(it) } >= 2 -> "Healthcare"
-            listOf("campaign", "click", "impression", "conversion", "ad", "ctr", "cpc", "lead").count { joined.contains(it) } >= 2 -> "Marketing"
+            listOf("sale", "product", "order", "revenue", "profit", "customer", "qty", "quantity", "invoice", "سیل", "فروخت", "پروڈکٹ", "مصنوعات", "آرڈر", "آمدنی", "منافع", "گاہک", "مقدار", "قیمت").count { joined.contains(it) } >= 2 -> "Sales Data"
+            listOf("student", "grade", "marks", "gpa", "school", "class", "attendance", "exam", "course", "طالب", "طلباء", "نمبر", "گریڈ", "حاضری", "امتحان", "کلاس", "اسکول").count { joined.contains(it) } >= 2 -> "Education / Students"
+            listOf("employee", "salary", "department", "hire", "hr", "staff", "role", "leave", "ملازم", "ملازمین", "تنخواہ", "شعبہ", "عملہ", "چھٹی", "عہدہ").count { joined.contains(it) } >= 2 -> "HR / Employees"
+            listOf("expense", "income", "budget", "account", "tax", "ledger", "balance", "transaction", "خرچ", "اخراجات", "آمدنی", "بجٹ", "کھاتہ", "ٹیکس", "بیلنس", "لین دین").count { joined.contains(it) } >= 2 -> "Finance / Accounting"
+            listOf("stock", "inventory", "sku", "warehouse", "supplier", "item", "reorder", "اسٹاک", "انوینٹری", "گودام", "سپلائر", "اشیاء", "تعداد").count { joined.contains(it) } >= 2 -> "Inventory"
+            listOf("patient", "diagnosis", "hospital", "doctor", "medicine", "clinic", "مریض", "تشخیص", "ہسپتال", "ڈاکٹر", "دوا", "کلینک").count { joined.contains(it) } >= 2 -> "Healthcare"
+            listOf("campaign", "click", "impression", "conversion", "ad", "ctr", "cpc", "lead", "مہم", "کلک", "اشتہار", "لیڈ").count { joined.contains(it) } >= 2 -> "Marketing"
             else -> "General Data"
         }
     }
@@ -370,7 +472,7 @@ object ValueParsers {
     fun normalizeHeader(raw: String, fallbackIdx: Int): String {
         val cleaned = raw.trim()
             .lowercase(Locale.ROOT)
-            .replace(Regex("[^a-z0-9\\s_]"), "")
+            .replace(Regex("[^\\p{L}\\p{M}\\p{N}\\s_]"), "")
             .replace(Regex("\\s+"), "_")
             .replace(Regex("_+"), "_")
             .trim('_')
@@ -403,8 +505,19 @@ object ValueParsers {
         else DecimalFormat("#,##0.00").format(value)
     }
 
-    private fun isValidDate(year: Int, month: Int, day: Int): Boolean =
-        year in 1900..2100 && month in 1..12 && day in 1..31
+    private fun isValidDate(year: Int, month: Int, day: Int): Boolean {
+        if (year !in 1900..2100 || month !in 1..12 || day !in 1..31) return false
+        return try {
+            val cal = GregorianCalendar()
+            cal.isLenient = false
+            cal.set(year, month - 1, day)
+            cal.get(Calendar.YEAR) == year &&
+                cal.get(Calendar.MONTH) == month - 1 &&
+                cal.get(Calendar.DAY_OF_MONTH) == day
+        } catch (_: IllegalArgumentException) {
+            false
+        }
+    }
 
     private fun formatIso(year: Int, month: Int, day: Int): String =
         String.format(Locale.ROOT, "%04d-%02d-%02d", year, month, day)

@@ -356,7 +356,9 @@ object UnifiedExtractionEngine {
                 val avg = sum / nums.size
                 val sorted = nums.sorted()
                 val median = sorted[sorted.size / 2]
-                out["$col.sum"] = ValueParsers.formatExact(sum)
+                if (!ValueParsers.isNonSummableColumn(col)) {
+                    out["$col.sum"] = ValueParsers.formatExact(sum)
+                }
                 out["$col.mean"] = ValueParsers.formatExact(avg)
                 out["$col.median"] = ValueParsers.formatExact(median)
                 out["$col.min"] = ValueParsers.formatExact(sorted.first())
@@ -366,7 +368,7 @@ object UnifiedExtractionEngine {
         return out
     }
 
-    /** 6. Lightweight pure-Kotlin PDF digital vs scanned text-layer parser */
+    /** 6. Lightweight pure-Kotlin PDF digital vs scanned/encrypted text-layer parser */
     fun parsePdf(file: File): ParsedPdfResult {
         if (!file.exists() || file.length() == 0L) {
             return ParsedPdfResult(
@@ -381,6 +383,17 @@ object UnifiedExtractionEngine {
             val bytes = file.readBytes()
             val latin = String(bytes, Charsets.ISO_8859_1)
             val pageCount = Regex("/Type\\s*/Page\\b").findAll(latin).count().coerceAtLeast(1)
+
+            // Detect encrypted / password-protected PDFs before attempting text extraction
+            if (Regex("/Encrypt\\s+(\\d+\\s+\\d+\\s+R|<<)").containsMatchIn(latin)) {
+                return ParsedPdfResult(
+                    isDigital = false,
+                    pageCountEstimate = pageCount,
+                    extractedText = "[UNCERTAIN] Encrypted or password-protected PDF detected — cannot read text without decrypting first.",
+                    uncertainRegions = listOf("[UNCERTAIN] Encrypted PDF requires unlocking before import."),
+                    warning = "Encrypted/password-protected PDF detected."
+                )
+            }
 
             val extracted = StringBuilder()
             // Inspect raw and FlateDecode-compressed streams for PDF BT..ET text blocks

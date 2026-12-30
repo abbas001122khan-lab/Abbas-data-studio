@@ -60,11 +60,12 @@ object XlsxParser {
             sheets.firstOrNull()
         }
 
+        val dateStyleIndices = entries["xl/styles.xml"]?.let { parseDateStyleIndices(it) } ?: emptySet()
         val sheetBytes = chosen?.let { entries[it.targetPath] }
             ?: entries.entries.firstOrNull { it.key.startsWith("xl/worksheets/sheet") && it.key.endsWith(".xml") }?.value
             ?: return DataFrame.EMPTY
 
-        val rowsGrid = parseWorksheetRows(sheetBytes, sharedStrings)
+        val rowsGrid = parseWorksheetRows(sheetBytes, sharedStrings, dateStyleIndices)
             .filter { row -> row.any { it.isNotBlank() } }
 
         if (rowsGrid.isEmpty()) return DataFrame.EMPTY
@@ -502,13 +503,33 @@ object XlsxParser {
             out.write("""<row r="$totalsRowNum" ht="23" customHeight="1">""")
             for (cIdx in frame.columns.indices) {
                 val letter = colLetters[cIdx]
+                val colName = frame.columns[cIdx]
                 val kind = colFormats[cIdx]
+                val isIdOrYear = com.example.workers.ValueParsers.isIdentifierColumn(colName) ||
+                    colName.trim().lowercase(Locale.ROOT) in setOf("year", "سال")
+                val isNonSummable = com.example.workers.ValueParsers.isNonSummableColumn(
+                    colName,
+                    when (kind) {
+                        ColFormatKind.CURRENCY -> com.example.model.ColumnType.CURRENCY
+                        ColFormatKind.INTEGER, ColFormatKind.DECIMAL, ColFormatKind.PERCENT -> com.example.model.ColumnType.NUMBER
+                        ColFormatKind.TEXT -> com.example.model.ColumnType.TEXT
+                    }
+                )
                 when {
                     cIdx == 0 && kind == ColFormatKind.TEXT -> {
                         out.write("""<c r="${letter}$totalsRowNum" s="17" t="inlineStr"><is><t>TOTAL / AVG</t></is></c>""")
                     }
+                    isIdOrYear -> {
+                        out.write("""<c r="${letter}$totalsRowNum" s="17"><f>COUNTA(${letter}$dataStartRowNum:${letter}$dataEndRowNum)</f></c>""")
+                    }
                     kind == ColFormatKind.PERCENT -> {
                         out.write("""<c r="${letter}$totalsRowNum" s="21"><f>AVERAGE(${letter}$dataStartRowNum:${letter}$dataEndRowNum)</f></c>""")
+                    }
+                    isNonSummable && kind == ColFormatKind.CURRENCY -> {
+                        out.write("""<c r="${letter}$totalsRowNum" s="20"><f>AVERAGE(${letter}$dataStartRowNum:${letter}$dataEndRowNum)</f></c>""")
+                    }
+                    isNonSummable && (kind == ColFormatKind.DECIMAL || kind == ColFormatKind.INTEGER) -> {
+                        out.write("""<c r="${letter}$totalsRowNum" s="19"><f>AVERAGE(${letter}$dataStartRowNum:${letter}$dataEndRowNum)</f></c>""")
                     }
                     kind == ColFormatKind.CURRENCY -> {
                         out.write("""<c r="${letter}$totalsRowNum" s="20"><f>SUM(${letter}$dataStartRowNum:${letter}$dataEndRowNum)</f></c>""")
@@ -574,17 +595,20 @@ object XlsxParser {
         val pctCount = nonEmpty.count { it.endsWith("%") && it.removeSuffix("%").trim().toDoubleOrNull() != null }
         if (pctCount >= nonEmpty.size * 0.6) return ColFormatKind.PERCENT
 
-        val currencyHeader = listOf("revenue", "sales", "price", "cost", "profit", "amount", "income", "budget", "salary", "spend", "usd", "total ($)").any { h.contains(it) }
-        val currPrefixCount = nonEmpty.count { it.startsWith("$") && it.removePrefix("$").replace(",", "").trim().toDoubleOrNull() != null }
+        val currencyHeader = listOf("revenue", "sales", "price", "cost", "profit", "amount", "income", "budget", "salary", "spend", "usd", "pkr", "rs", "total ($)", "قیمت", "فروخت", "آمدنی", "منافع", "تنخواہ").any { h.contains(it) }
+        val currPrefixCount = nonEmpty.count { com.example.workers.ValueParsers.looksLikeCurrency(it) && com.example.workers.ValueParsers.parseNumber(it) != null }
+
+        if (com.example.workers.ValueParsers.isIdentifierColumn(header, nonEmpty) && currPrefixCount < nonEmpty.size * 0.5) {
+            return ColFormatKind.TEXT
+        }
 
         val numericCount = nonEmpty.count { s ->
-            val cleaned = s.removePrefix("$").replace(",", "").trim()
-            cleaned.toDoubleOrNull()?.isFinite() == true
+            com.example.workers.ValueParsers.parseNumber(s)?.isFinite() == true
         }
         if (numericCount < nonEmpty.size * 0.75) return ColFormatKind.TEXT
 
-        // Don't format IDs, zip codes, or years as decimals/currency
-        if (listOf("id", "year", "code", "phone", "zip", "order", "rank", "row").any { h == it || h.endsWith("_$it") || h.endsWith(" $it") }) {
+        // Don't format years/ranks as decimals or currency
+        if (listOf("year", "rank", "row", "سال").any { h == it || h.endsWith("_$it") || h.endsWith(" $it") }) {
             return ColFormatKind.INTEGER
         }
         if (currencyHeader || currPrefixCount >= nonEmpty.size * 0.5) return ColFormatKind.CURRENCY
@@ -721,15 +745,76 @@ object XlsxParser {
         return list
     }
 
-    private fun parseWorksheetRows(bytes: ByteArray, sharedStrings: List<String>): List<List<String>> {
-        val rows = mutableListOf<List<String>>()
+    private fun parseDateStyleIndices(bytes: ByteArray): Set<Int> {
+        val customDateFmtIds = mutableSetOf<Int>()
+        val builtInDateFmtIds = setOf(14, 15, 16, 17, 18, 19, 20, 21, 22, 27, 30, 36, 45, 46, 47, 50, 57)
+        val dateStyleIndices = mutableSetOf<Int>()
+        val parser = Xml.newPullParser()
+        parser.setFeature(XmlPullParser.FEATURE_PROCESS_NAMESPACES, false)
+        parser.setInput(ByteArrayInputStream(bytes), "UTF-8")
+        var inCellXfs = false
+        var xfIdx = 0
+        var event = parser.eventType
+        while (event != XmlPullParser.END_DOCUMENT) {
+            when (event) {
+                XmlPullParser.START_TAG -> {
+                    when (parser.name.substringAfterLast(':')) {
+                        "numFmt" -> {
+                            val id = parser.getAttributeValue(null, "numFmtId")?.toIntOrNull()
+                            val code = parser.getAttributeValue(null, "formatCode").orEmpty()
+                                .replace(Regex("\"[^\"]*\""), "")
+                                .replace(Regex("\\[[^\\]]*\\]"), "")
+                                .lowercase(Locale.ROOT)
+                            if (id != null && (code.contains('y') || code.contains('d') || code.contains('m')) && !code.contains('#') && !code.contains("0.0")) {
+                                customDateFmtIds.add(id)
+                            }
+                        }
+                        "cellXfs" -> {
+                            inCellXfs = true
+                            xfIdx = 0
+                        }
+                        "xf" -> if (inCellXfs) {
+                            val fmtId = parser.getAttributeValue(null, "numFmtId")?.toIntOrNull() ?: -1
+                            if (fmtId in builtInDateFmtIds || fmtId in customDateFmtIds) {
+                                dateStyleIndices.add(xfIdx)
+                            }
+                            xfIdx++
+                        }
+                    }
+                }
+                XmlPullParser.END_TAG -> {
+                    if (parser.name.substringAfterLast(':') == "cellXfs") inCellXfs = false
+                }
+            }
+            event = parser.next()
+        }
+        return dateStyleIndices
+    }
+
+    private fun parseCellRef(ref: String): Pair<Int, Int>? {
+        val letters = ref.takeWhile { it.isLetter() }
+        val digits = ref.drop(letters.length).takeWhile { it.isDigit() }
+        if (letters.isEmpty() || digits.isEmpty()) return null
+        val r = digits.toIntOrNull() ?: return null
+        return (r - 1) to colLettersToIndex(letters)
+    }
+
+    private fun parseWorksheetRows(
+        bytes: ByteArray,
+        sharedStrings: List<String>,
+        dateStyleIndices: Set<Int> = emptySet()
+    ): List<List<String>> {
+        val rowsByExcelIdx = linkedMapOf<Int, MutableMap<Int, String>>()
+        val mergeRanges = mutableListOf<String>()
         val parser = Xml.newPullParser()
         parser.setFeature(XmlPullParser.FEATURE_PROCESS_NAMESPACES, false)
         parser.setInput(ByteArrayInputStream(bytes), "UTF-8")
 
         var currentRowMap = mutableMapOf<Int, String>()
+        var currentRowNum = 0
         var currentColIdx = 0
         var currentCellType = ""
+        var currentStyleIdx = -1
         var inV = false
         var inIsT = false
         val valueBuilder = StringBuilder()
@@ -742,6 +827,8 @@ object XlsxParser {
                     when (tag) {
                         "row" -> {
                             currentRowMap = mutableMapOf()
+                            currentRowNum = parser.getAttributeValue(null, "r")?.toIntOrNull()?.minus(1)
+                                ?: (rowsByExcelIdx.keys.maxOrNull()?.plus(1) ?: 0)
                             currentColIdx = 0
                         }
                         "c" -> {
@@ -753,7 +840,13 @@ object XlsxParser {
                                 currentColIdx
                             }
                             currentCellType = parser.getAttributeValue(null, "t").orEmpty()
+                            currentStyleIdx = parser.getAttributeValue(null, "s")?.toIntOrNull() ?: -1
                             valueBuilder.setLength(0)
+                        }
+                        "mergeCell" -> {
+                            parser.getAttributeValue(null, "ref")?.takeIf { it.contains(':') }?.let {
+                                mergeRanges.add(it)
+                            }
                         }
                         "v" -> inV = true
                         "t" -> if (currentCellType == "inlineStr") inIsT = true
@@ -772,6 +865,13 @@ object XlsxParser {
                             val decoded = when (currentCellType) {
                                 "s" -> raw.toIntOrNull()?.let { sharedStrings.getOrNull(it) } ?: ""
                                 "b" -> if (raw == "1") "TRUE" else "FALSE"
+                                "" -> {
+                                    if (currentStyleIdx in dateStyleIndices) {
+                                        com.example.workers.ValueParsers.parseDateToIso(raw, allowExcelSerial = true) ?: raw
+                                    } else {
+                                        raw
+                                    }
+                                }
                                 else -> raw
                             }
                             currentRowMap[currentColIdx] = decoded
@@ -779,9 +879,7 @@ object XlsxParser {
                         }
                         "row" -> {
                             if (currentRowMap.isNotEmpty()) {
-                                val maxIdx = currentRowMap.keys.maxOrNull() ?: 0
-                                val rowList = (0..maxIdx).map { currentRowMap[it].orEmpty() }
-                                rows.add(rowList)
+                                rowsByExcelIdx[currentRowNum] = currentRowMap
                             }
                         }
                     }
@@ -789,7 +887,31 @@ object XlsxParser {
             }
             event = parser.next()
         }
-        return rows
+
+        // Propagate merged cell anchor value across small/medium merged spans (skip banner row 0 if spanning full sheet)
+        for (range in mergeRanges) {
+            val parts = range.split(':')
+            if (parts.size != 2) continue
+            val start = parseCellRef(parts[0]) ?: continue
+            val end = parseCellRef(parts[1]) ?: continue
+            val (r1, c1) = start
+            val (r2, c2) = end
+            if ((r2 - r1) > 200 || (c2 - c1) > 20) continue
+            val anchorVal = rowsByExcelIdx[r1]?.get(c1).orEmpty()
+            if (anchorVal.isBlank()) continue
+            // Only fill down single-column vertical merges (grouped headers/categories) to avoid smearing title banners
+            if (c1 == c2 && r2 > r1) {
+                for (r in r1..r2) {
+                    val rowMap = rowsByExcelIdx.getOrPut(r) { mutableMapOf() }
+                    if (rowMap[c1].isNullOrBlank()) rowMap[c1] = anchorVal
+                }
+            }
+        }
+
+        return rowsByExcelIdx.entries.sortedBy { it.key }.map { (_, map) ->
+            val maxIdx = map.keys.maxOrNull() ?: 0
+            (0..maxIdx).map { map[it].orEmpty() }
+        }
     }
 
     private fun xmlEscape(text: String): String =

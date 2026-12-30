@@ -55,7 +55,8 @@ class WorkerEngineUnitTest {
         assertEquals("2024-01-15", ValueParsers.parseDateToIso("15/01/2024"))
         assertEquals("2024-03-12", ValueParsers.parseDateToIso("12 Mar 2024"))
         assertEquals("2024-04-05", ValueParsers.parseDateToIso("Apr 05, 2024"))
-        assertEquals("2024-01-05", ValueParsers.parseDateToIso("45296"))
+        org.junit.Assert.assertNull(ValueParsers.parseDateToIso("45296"))
+        assertEquals("2024-01-05", ValueParsers.parseDateToIso("45296", allowExcelSerial = true))
     }
 
     @Test

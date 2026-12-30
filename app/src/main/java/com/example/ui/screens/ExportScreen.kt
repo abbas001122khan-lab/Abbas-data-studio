@@ -442,6 +442,14 @@ private fun ExportSetupDialog(
     var whiteLabel by remember { mutableStateOf(initialConfig.whiteLabelClean) }
     var includeOrderNo by remember { mutableStateOf(initialConfig.includeOrderNumber) }
     var fullData by remember { mutableStateOf(initialConfig.fullDataExport) }
+    var pdfDashboard by remember { mutableStateOf(initialConfig.pdfIncludeDashboard) }
+    var pdfNarrative by remember { mutableStateOf(initialConfig.pdfIncludeNarrative) }
+    var pdfStats by remember { mutableStateOf(initialConfig.pdfIncludeStats) }
+    var pdfCharts by remember { mutableStateOf(initialConfig.pdfIncludeCharts) }
+    var pdfForecast by remember { mutableStateOf(initialConfig.pdfIncludeForecast) }
+    var pdfMl by remember { mutableStateOf(initialConfig.pdfIncludeMl) }
+    var pdfDataTable by remember { mutableStateOf(initialConfig.pdfIncludeDataTable) }
+    var pdfChangeLog by remember { mutableStateOf(initialConfig.pdfIncludeChangeLog) }
 
     LaunchedEffect(initialConfig) {
         mode = initialConfig.mode
@@ -452,7 +460,18 @@ private fun ExportSetupDialog(
         whiteLabel = initialConfig.whiteLabelClean
         includeOrderNo = initialConfig.includeOrderNumber
         fullData = initialConfig.fullDataExport
+        pdfDashboard = initialConfig.pdfIncludeDashboard
+        pdfNarrative = initialConfig.pdfIncludeNarrative
+        pdfStats = initialConfig.pdfIncludeStats
+        pdfCharts = initialConfig.pdfIncludeCharts
+        pdfForecast = initialConfig.pdfIncludeForecast
+        pdfMl = initialConfig.pdfIncludeMl
+        pdfDataTable = initialConfig.pdfIncludeDataTable
+        pdfChangeLog = initialConfig.pdfIncludeChangeLog
     }
+
+    val pdfSelected = OutputFormat.PDF in formats
+    val anyPdfSectionTicked = pdfDashboard || pdfNarrative || pdfStats || pdfCharts || pdfForecast || pdfMl || pdfDataTable || pdfChangeLog
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -512,6 +531,110 @@ private fun ExportSetupDialog(
                     }
                 }
 
+                if (pdfSelected) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                if (isUrdu) "PDF میں کیا شامل کریں؟ (ٹِک کریں)" else "PDF Content Checkboxes",
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
+                            )
+                            Text(
+                                if (isUrdu) "صرف ڈیٹا کے لیے 'Data Only' دبائیں - ڈیش بورڈ اور چارٹس ہٹ جائیں گے۔"
+                                else "Tap 'Data Only' for clean rows without dashboard or charts.",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                FilterChip(
+                                    selected = pdfDataTable && !pdfDashboard && !pdfNarrative && !pdfStats && !pdfCharts && !pdfForecast && !pdfMl && !pdfChangeLog,
+                                    onClick = {
+                                        pdfDashboard = false
+                                        pdfNarrative = false
+                                        pdfStats = false
+                                        pdfCharts = false
+                                        pdfForecast = false
+                                        pdfMl = false
+                                        pdfDataTable = true
+                                        pdfChangeLog = false
+                                    },
+                                    label = { Text(if (isUrdu) "صرف ڈیٹا" else "Data Only") },
+                                    modifier = Modifier.testTag("pdf_preset_data_only")
+                                )
+                                FilterChip(
+                                    selected = pdfDashboard && pdfDataTable && !pdfNarrative && !pdfStats && !pdfCharts && !pdfForecast && !pdfMl,
+                                    onClick = {
+                                        pdfDashboard = true
+                                        pdfNarrative = false
+                                        pdfStats = false
+                                        pdfCharts = false
+                                        pdfForecast = false
+                                        pdfMl = false
+                                        pdfDataTable = true
+                                        pdfChangeLog = false
+                                    },
+                                    label = { Text(if (isUrdu) "ڈیش بورڈ + ڈیٹا" else "Dash + Data") },
+                                    modifier = Modifier.testTag("pdf_preset_dash_data")
+                                )
+                                FilterChip(
+                                    selected = pdfDashboard && pdfNarrative && pdfStats && pdfCharts && pdfForecast && pdfMl && pdfDataTable,
+                                    onClick = {
+                                        pdfDashboard = true
+                                        pdfNarrative = true
+                                        pdfStats = true
+                                        pdfCharts = true
+                                        pdfForecast = true
+                                        pdfMl = true
+                                        pdfDataTable = true
+                                        pdfChangeLog = true
+                                    },
+                                    label = { Text(if (isUrdu) "مکمل رپورٹ" else "Full Report") },
+                                    modifier = Modifier.testTag("pdf_preset_full")
+                                )
+                            }
+
+                            val pdfToggleItems = listOf(
+                                Triple("pdf_chk_dash", if (isUrdu) "ڈیش بورڈ صفحہ" else "Dashboard Page", pdfDashboard to { v: Boolean -> pdfDashboard = v }),
+                                Triple("pdf_chk_table", if (isUrdu) "مکمل ڈیٹا ٹیبل" else "Data Table", pdfDataTable to { v: Boolean -> pdfDataTable = v }),
+                                Triple("pdf_chk_charts", if (isUrdu) "بصری چارٹس" else "Visual Charts", pdfCharts to { v: Boolean -> pdfCharts = v }),
+                                Triple("pdf_chk_stats", if (isUrdu) "شماریاتی خلاصہ" else "Statistical Summary", pdfStats to { v: Boolean -> pdfStats = v }),
+                                Triple("pdf_chk_summary", if (isUrdu) "ایگزیکٹو وضاحت" else "Executive Summary", pdfNarrative to { v: Boolean -> pdfNarrative = v }),
+                                Triple("pdf_chk_forecast", if (isUrdu) "پیشگوئی" else "Trend Forecast", pdfForecast to { v: Boolean -> pdfForecast = v }),
+                                Triple("pdf_chk_ml", if (isUrdu) "مشین لرننگ ماڈلز" else "ML Models & Lab", pdfMl to { v: Boolean -> pdfMl = v }),
+                                Triple("pdf_chk_log", if (isUrdu) "تبدیلیوں کا لاگ" else "Change Audit Log", pdfChangeLog to { v: Boolean -> pdfChangeLog = v })
+                            )
+                            pdfToggleItems.forEach { (tag, label, statePair) ->
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag(tag),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    androidx.compose.material3.Checkbox(
+                                        checked = statePair.first,
+                                        onCheckedChange = statePair.second
+                                    )
+                                    Text(
+                                        label,
+                                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
                 OutlinedTextField(
                     value = customTitle,
                     onValueChange = { customTitle = it },
@@ -568,7 +691,8 @@ private fun ExportSetupDialog(
                             style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold)
                         )
                         Text(
-                            if (isUrdu) "PDF/Word میں کوئی قطار یا کالم کٹا ہوا نہیں ہوگا" else "Export every single analyzed row across paginated pages",
+                            if (isUrdu) "اپ لوڈ کیا گیا 100% پورا ڈیٹا PDF، Word، Excel اور CSV سب میں آتا ہے — ایک بھی قطار نہیں کٹے گی۔"
+                            else "100% of ALL uploaded rows exported in PDF, Word, Excel & CSV — zero rows cut.",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -593,6 +717,7 @@ private fun ExportSetupDialog(
         confirmButton = {
             Button(
                 onClick = {
+                    val safeDataTable = if (pdfSelected && !anyPdfSectionTicked) true else pdfDataTable
                     onConfirm(
                         ExportConfig(
                             mode = mode,
@@ -602,7 +727,15 @@ private fun ExportSetupDialog(
                             customAuthor = customAuthor.trim(),
                             whiteLabelClean = whiteLabel,
                             includeOrderNumber = includeOrderNo,
-                            fullDataExport = fullData
+                            fullDataExport = fullData,
+                            pdfIncludeDashboard = pdfDashboard,
+                            pdfIncludeNarrative = pdfNarrative,
+                            pdfIncludeStats = pdfStats,
+                            pdfIncludeCharts = pdfCharts,
+                            pdfIncludeForecast = pdfForecast,
+                            pdfIncludeMl = pdfMl,
+                            pdfIncludeDataTable = safeDataTable,
+                            pdfIncludeChangeLog = pdfChangeLog
                         )
                     )
                 },

@@ -153,4 +153,62 @@ class DashboardTemplatesTest {
         assertEquals("35", filtered.kpis.first().value)
         assertEquals(listOf("Revenue", "Units"), filtered.availableMetrics)
     }
+
+    @Test
+    fun twentyDistinctOfflineTemplatesExist() {
+        val all = DashboardTemplate.entries
+        assertEquals(20, all.size)
+        assertEquals(20, all.map { it.id }.toSet().size)
+        assertEquals(20, all.map { it.titleEn }.toSet().size)
+    }
+
+    @Test
+    fun exportConfigDataOnlyPdfFlagWorksAccurately() {
+        val dataOnly = com.example.model.ExportConfig(
+            pdfIncludeDashboard = false,
+            pdfIncludeNarrative = false,
+            pdfIncludeStats = false,
+            pdfIncludeCharts = false,
+            pdfIncludeForecast = false,
+            pdfIncludeMl = false,
+            pdfIncludeDataTable = true,
+            pdfIncludeChangeLog = false
+        )
+        assertTrue(dataOnly.isDataOnlyPdf)
+
+        val withDash = dataOnly.copy(pdfIncludeDashboard = true)
+        assertTrue(!withDash.isDataOnlyPdf)
+    }
+
+    @Test
+    fun multiMetricDashboardBuildsSeparateCardPerMetric() {
+        val frame = DataFrame(
+            columns = listOf("Date", "Region", "Price", "Units"),
+            rows = listOf(
+                listOf("2025-01-01", "North", "100", "2"),
+                listOf("2025-02-01", "South", "200", "5"),
+                listOf("2025-03-01", "North", "300", "3")
+            ),
+            columnTypes = mapOf(
+                "Date" to ColumnType.DATE,
+                "Region" to ColumnType.TEXT,
+                "Price" to ColumnType.CURRENCY,
+                "Units" to ColumnType.NUMBER
+            )
+        )
+        val snap = DashboardTemplateEngine.buildSnapshot(
+            frame = frame,
+            analysis = null,
+            stats = emptyList(),
+            charts = emptyList(),
+            selectedMetrics = setOf("Price", "Units")
+        )
+        assertEquals(2, snap.selectedMetricSections.size)
+        val priceSec = snap.selectedMetricSections.first { it.column == "Price" }
+        val unitsSec = snap.selectedMetricSections.first { it.column == "Units" }
+        assertEquals(600.0, priceSec.total, 0.001)
+        assertEquals(10.0, unitsSec.total, 0.001)
+        assertNotNull(priceSec.barChart)
+        assertNotNull(unitsSec.barChart)
+    }
 }

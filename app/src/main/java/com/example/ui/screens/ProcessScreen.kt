@@ -1,7 +1,10 @@
 package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -13,12 +16,16 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.CloudDone
+import androidx.compose.material.icons.outlined.CloudOff
 import androidx.compose.material.icons.outlined.RadioButtonUnchecked
 import androidx.compose.material.icons.outlined.SkipNext
+import androidx.compose.material.icons.outlined.Terminal
 import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -28,14 +35,18 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.ai.rememberIsInternetOnline
 import com.example.model.WorkerExecState
-import com.example.ui.components.StudioCard
 import com.example.ui.theme.StudioTheme
 import com.example.viewmodel.ProcessUiState
 
@@ -46,113 +57,224 @@ fun ProcessScreen(
 ) {
     val strings = StudioTheme.strings
     val isUrdu = strings.language.code == "ur"
+    val isOnline by rememberIsInternetOnline()
     BackHandler(onBack = onCancel)
 
     val pctInt = (state.progress * 100).toInt().coerceIn(0, 100)
+    val doneCount = state.items.count { it.state == WorkerExecState.DONE }
+    val activeCount = state.items.count { it.state != WorkerExecState.SKIPPED }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Text(strings.workingTitle, style = MaterialTheme.typography.headlineMedium)
-
-        StudioCard {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(if (isUrdu) "پیش رفت اور جمنائی جانچ" else "Progress & Gemini QA", style = MaterialTheme.typography.titleMedium)
+        // Header Row with live honest Gemini Online / Offline badge
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    "$pctInt%",
-                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                    color = MaterialTheme.colorScheme.primary
+                    strings.workingTitle,
+                    style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold)
+                )
+                Text(
+                    if (isUrdu) "$doneCount / $activeCount مراحل مکمل" else "$doneCount of $activeCount stages finished",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
-            Spacer(Modifier.height(10.dp))
-            LinearProgressIndicator(
-                progress = { state.progress.coerceIn(0f, 1f) },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(10.dp)
-            )
-            if (state.qaGateBanner.isNotBlank()) {
-                Spacer(Modifier.height(10.dp))
-                Surface(
-                    shape = RoundedCornerShape(10.dp),
-                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
-                    modifier = Modifier.fillMaxWidth()
+            Surface(
+                shape = RoundedCornerShape(999.dp),
+                color = if (isOnline) StudioTheme.colors.successContainer else Color(0xFFFEF3C7),
+                border = BorderStroke(
+                    1.dp,
+                    if (isOnline) StudioTheme.colors.success.copy(alpha = 0.35f) else Color(0xFFF59E0B).copy(alpha = 0.45f)
+                ),
+                modifier = Modifier.testTag("process_network_status_pill")
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
+                    Icon(
+                        if (isOnline) Icons.Outlined.CloudDone else Icons.Outlined.CloudOff,
+                        contentDescription = null,
+                        tint = if (isOnline) StudioTheme.colors.success else Color(0xFFB45309),
+                        modifier = Modifier.size(14.dp)
+                    )
+                    Text(
+                        if (isOnline) {
+                            if (isUrdu) "Gemini آن لائن" else "Gemini Online"
+                        } else {
+                            if (isUrdu) "آف لائن موڈ" else "Offline Mode"
+                        },
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                        color = if (isOnline) StudioTheme.colors.success else Color(0xFF92400E)
+                    )
+                }
+            }
+        }
+
+        // Solid crisp Progress Hero Card with 4.dp Indigo top accent strip
+        Surface(
+            shape = RoundedCornerShape(18.dp),
+            color = MaterialTheme.colorScheme.surface,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            shadowElevation = 2.dp,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(4.dp)
+                        .background(MaterialTheme.colorScheme.primary)
+                )
+                Column(modifier = Modifier.padding(16.dp)) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(
-                            Icons.Outlined.AutoAwesome,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(16.dp)
-                        )
                         Text(
-                            text = state.qaGateBanner,
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer,
-                            modifier = Modifier.weight(1f)
+                            if (isUrdu) "پیش رفت اور کوالٹی جانچ" else "Pipeline Progress & QA",
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
                         )
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = MaterialTheme.colorScheme.primaryContainer
+                        ) {
+                            Text(
+                                "$pctInt%",
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    LinearProgressIndicator(
+                        progress = { state.progress.coerceIn(0f, 1f) },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(10.dp)
+                            .clip(RoundedCornerShape(999.dp))
+                    )
+                    if (state.qaGateBanner.isNotBlank()) {
+                        Spacer(Modifier.height(10.dp))
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(
+                                    Icons.Outlined.AutoAwesome,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Text(
+                                    text = state.qaGateBanner,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                        }
                     }
                 }
             }
         }
 
-        // Worker status list with per-step Gemini QA verdicts
-        StudioCard(modifier = Modifier.weight(1f)) {
-            LazyColumn(
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-                contentPadding = PaddingValues(vertical = 4.dp)
-            ) {
-                items(state.items, key = { it.worker.name }) { item ->
+        // Individual rounded step cards with icon badges and status pills
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            contentPadding = PaddingValues(vertical = 2.dp)
+        ) {
+            items(state.items, key = { it.worker.name }) { item ->
+                val flagged = item.state == WorkerExecState.DONE && item.qaApproved == false
+                val isActive = item.state == WorkerExecState.RUNNING || item.state == WorkerExecState.VERIFYING
+                val cardBorder = when {
+                    isActive -> MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
+                    flagged -> MaterialTheme.colorScheme.tertiary.copy(alpha = 0.5f)
+                    item.state == WorkerExecState.DONE -> StudioTheme.colors.success.copy(alpha = 0.30f)
+                    else -> MaterialTheme.colorScheme.outlineVariant
+                }
+                val badgeBg = when (item.state) {
+                    WorkerExecState.DONE -> if (flagged) MaterialTheme.colorScheme.tertiaryContainer else StudioTheme.colors.successContainer
+                    WorkerExecState.RUNNING, WorkerExecState.VERIFYING -> MaterialTheme.colorScheme.primaryContainer
+                    WorkerExecState.SKIPPED -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+                    else -> MaterialTheme.colorScheme.surfaceVariant
+                }
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(if (isActive) 1.5.dp else 1.dp, cardBorder),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.Top,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        when (item.state) {
-                            WorkerExecState.DONE -> {
-                                val flagged = item.qaApproved == false
-                                Icon(
+                        Box(
+                            modifier = Modifier
+                                .size(36.dp)
+                                .clip(CircleShape)
+                                .background(badgeBg),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            when (item.state) {
+                                WorkerExecState.DONE -> Icon(
                                     if (flagged) Icons.Outlined.WarningAmber else Icons.Outlined.CheckCircle,
                                     contentDescription = null,
                                     tint = if (flagged) MaterialTheme.colorScheme.tertiary else StudioTheme.colors.success,
-                                    modifier = Modifier.size(20.dp).padding(top = 2.dp)
+                                    modifier = Modifier.size(19.dp)
+                                )
+                                WorkerExecState.VERIFYING -> Icon(
+                                    Icons.Outlined.AutoAwesome,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                WorkerExecState.RUNNING -> CircularProgressIndicator(
+                                    modifier = Modifier.size(18.dp),
+                                    strokeWidth = 2.2.dp
+                                )
+                                WorkerExecState.SKIPPED -> Icon(
+                                    Icons.Outlined.SkipNext,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                else -> Icon(
+                                    Icons.Outlined.RadioButtonUnchecked,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(18.dp)
                                 )
                             }
-                            WorkerExecState.VERIFYING -> Icon(
-                                Icons.Outlined.AutoAwesome,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(20.dp).padding(top = 2.dp)
-                            )
-                            WorkerExecState.RUNNING -> CircularProgressIndicator(
-                                modifier = Modifier.size(18.dp).padding(top = 2.dp),
-                                strokeWidth = 2.dp
-                            )
-                            WorkerExecState.SKIPPED -> Icon(
-                                Icons.Outlined.SkipNext,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
-                                modifier = Modifier.size(20.dp).padding(top = 2.dp)
-                            )
-                            else -> Icon(
-                                Icons.Outlined.RadioButtonUnchecked,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(20.dp).padding(top = 2.dp)
-                            )
                         }
-                        Column(modifier = Modifier.weight(1f)) {
+
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -160,7 +282,13 @@ fun ProcessScreen(
                             ) {
                                 Text(
                                     if (isUrdu) item.worker.labelUr else item.worker.labelEn,
-                                    style = MaterialTheme.typography.labelLarge
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = if (item.state == WorkerExecState.SKIPPED) {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurface
+                                    },
+                                    modifier = Modifier.weight(1f)
                                 )
                                 when {
                                     item.state == WorkerExecState.VERIFYING -> Surface(
@@ -168,10 +296,21 @@ fun ProcessScreen(
                                         color = MaterialTheme.colorScheme.primaryContainer
                                     ) {
                                         Text(
-                                            if (isUrdu) "AI چیک..." else "AI checking...",
-                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                            if (isUrdu) "AI چیک" else "AI Check",
+                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                                             color = MaterialTheme.colorScheme.primary,
-                                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                        )
+                                    }
+                                    item.state == WorkerExecState.RUNNING -> Surface(
+                                        shape = RoundedCornerShape(8.dp),
+                                        color = MaterialTheme.colorScheme.primaryContainer
+                                    ) {
+                                        Text(
+                                            if (isUrdu) "جاری..." else "Running",
+                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                            color = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                                         )
                                     }
                                     item.qaScore != null -> {
@@ -181,10 +320,10 @@ fun ProcessScreen(
                                             color = if (ok) StudioTheme.colors.successContainer else MaterialTheme.colorScheme.tertiaryContainer
                                         ) {
                                             Text(
-                                                "${if (ok) "AI OK" else "AI !"} ${item.qaScore}",
+                                                "${if (ok) "OK" else "Check"} ${item.qaScore}",
                                                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                                                 color = if (ok) StudioTheme.colors.success else MaterialTheme.colorScheme.onTertiaryContainer,
-                                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                                             )
                                         }
                                     }
@@ -193,7 +332,7 @@ fun ProcessScreen(
                             if (item.summary.isNotBlank()) {
                                 Text(
                                     item.summary,
-                                    style = MaterialTheme.typography.labelSmall,
+                                    style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
@@ -207,7 +346,7 @@ fun ProcessScreen(
                             if (item.qaFixesApplied.isNotEmpty()) {
                                 item.qaFixesApplied.forEach { fixDesc ->
                                     Text(
-                                        "  - $fixDesc",
+                                        "- $fixDesc",
                                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
                                         color = StudioTheme.colors.success
                                     )
@@ -219,26 +358,49 @@ fun ProcessScreen(
             }
         }
 
-        // Live timestamped log console
+        // Sleek Dark-Slate Terminal Log Card
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(145.dp),
+                .height(132.dp),
             shape = RoundedCornerShape(14.dp),
-            color = MaterialTheme.colorScheme.surfaceVariant
+            color = Color(0xFF0F172A),
+            border = BorderStroke(1.dp, Color(0xFF1E293B))
         ) {
-            LazyColumn(
-                contentPadding = PaddingValues(12.dp),
-                verticalArrangement = Arrangement.spacedBy(3.dp),
-                reverseLayout = true
-            ) {
-                items(state.logs.reversed()) { line ->
-                    Text(
-                        text = line,
-                        fontFamily = FontFamily.Monospace,
-                        fontSize = 11.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+            Column(modifier = Modifier.fillMaxSize()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(Color(0xFF1E293B))
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Icon(
+                        Icons.Outlined.Terminal,
+                        contentDescription = null,
+                        tint = Color(0xFF38BDF8),
+                        modifier = Modifier.size(14.dp)
                     )
+                    Text(
+                        if (isUrdu) "لائیو ورک لاگ" else "Live Console",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                        color = Color(0xFFCBD5E1)
+                    )
+                }
+                LazyColumn(
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(3.dp),
+                    reverseLayout = true
+                ) {
+                    items(state.logs.reversed()) { line ->
+                        Text(
+                            text = line,
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 11.sp,
+                            color = Color(0xFFE2E8F0)
+                        )
+                    }
                 }
             }
         }
@@ -247,7 +409,8 @@ fun ProcessScreen(
             onClick = onCancel,
             modifier = Modifier
                 .fillMaxWidth()
-                .height(50.dp)
+                .height(48.dp)
+                .testTag("process_cancel_button")
         ) {
             Text(strings.cancelWorkBtn)
         }

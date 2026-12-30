@@ -111,7 +111,7 @@ fun ReviewScreen(
     var showRenameCol by remember { mutableStateOf(false) }
     var showFixValue by remember { mutableStateOf(false) }
     var showColors by remember { mutableStateOf(false) }
-    var selectedMetricCol by remember(output.afterFrame.columns) { mutableStateOf<String?>(null) }
+    var selectedMetrics by remember(output.afterFrame.columns) { mutableStateOf<Set<String>>(emptySet()) }
     var activeSlicerValue by remember(output.afterFrame.rowCount) { mutableStateOf<String?>(null) }
 
     val palette = remember(project.chartPaletteName) {
@@ -126,7 +126,7 @@ fun ReviewScreen(
         project.qualityScore,
         project.dashboardTemplateName,
         output.mlReport,
-        selectedMetricCol,
+        selectedMetrics,
         activeSlicerValue
     ) {
         DashboardTemplateEngine.buildSnapshot(
@@ -137,8 +137,9 @@ fun ReviewScreen(
             qualityScoreOverride = project.qualityScore,
             savedTemplateName = project.dashboardTemplateName,
             mlReport = output.mlReport,
-            selectedMetricCol = selectedMetricCol,
-            slicerFilterValue = activeSlicerValue
+            selectedMetricCol = selectedMetrics.firstOrNull(),
+            slicerFilterValue = activeSlicerValue,
+            selectedMetrics = selectedMetrics
         )
     }
 
@@ -554,14 +555,25 @@ fun ReviewScreen(
                     item {
                         DashboardSlicerBar(
                             snapshot = dashboardSnapshot,
-                            selectedMetricCol = selectedMetricCol,
+                            selectedMetricCol = selectedMetrics.firstOrNull(),
+                            selectedMetrics = selectedMetrics,
                             activeSlicerValue = dashboardSnapshot.activeSlicerValue,
                             isUrdu = isUrdu,
-                            onSelectMetric = { selectedMetricCol = it },
+                            onSelectMetric = { selectedMetrics = setOf(it) },
+                            onToggleMetric = { col ->
+                                val base = selectedMetrics.ifEmpty {
+                                    dashboardSnapshot.activeMetricColumn?.let { setOf(it) }.orEmpty()
+                                }
+                                selectedMetrics = when {
+                                    col in base && base.size > 1 -> base - col
+                                    col in base -> base
+                                    else -> base + col
+                                }
+                            },
                             onSelectSlicerValue = { activeSlicerValue = it },
                             onClearAll = {
                                 activeSlicerValue = null
-                                selectedMetricCol = null
+                                selectedMetrics = emptySet()
                             }
                         )
                     }
@@ -572,6 +584,15 @@ fun ReviewScreen(
                             snapshot = dashboardSnapshot,
                             isUrdu = isUrdu
                         )
+                    }
+
+                    if (dashboardSnapshot.selectedMetricSections.isNotEmpty()) {
+                        item {
+                            com.example.ui.components.MultiMetricBreakdownSection(
+                                snapshot = dashboardSnapshot,
+                                isUrdu = isUrdu
+                            )
+                        }
                     }
 
                     // Prediction chart if present

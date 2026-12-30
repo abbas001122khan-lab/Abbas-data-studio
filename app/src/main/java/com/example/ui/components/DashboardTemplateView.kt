@@ -1,5 +1,6 @@
 package com.example.ui.components
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
@@ -11,10 +12,13 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -25,21 +29,32 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.ExpandLess
+import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.FilterAlt
+import androidx.compose.material.icons.outlined.OpenInBrowser
+import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material3.AssistChip
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -69,6 +84,7 @@ private fun parseHex(hex: String, fallback: Color = Color(0xFF4F46E5)): Color {
     return runCatching { Color(android.graphics.Color.parseColor(hex)) }.getOrDefault(fallback)
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun DashboardTemplatePicker(
     selectedTemplateName: String,
@@ -79,6 +95,17 @@ fun DashboardTemplatePicker(
 ) {
     val recommended = snapshot.recommendation.template
     val isAutoSelected = selectedTemplateName.isBlank() || selectedTemplateName.equals("AUTO", ignoreCase = true)
+    val uriHandler = LocalUriHandler.current
+    var showOnlineGallery by remember { mutableStateOf(false) }
+    var customRefUrl by remember { mutableStateOf("") }
+    val galleryLinks = remember {
+        listOf(
+            "Power BI Gallery" to "https://community.fabric.microsoft.com/t5/Data-Stories-Gallery/bd-p/DataStoriesGallery",
+            "Tableau Public" to "https://public.tableau.com/app/discover",
+            "Looker Studio" to "https://lookerstudio.google.com/gallery",
+            "Dribbble Dashboards" to "https://dribbble.com/search/analytics-dashboard"
+        )
+    }
 
     StudioCard(
         modifier = modifier,
@@ -101,10 +128,26 @@ fun DashboardTemplatePicker(
                     modifier = Modifier.size(20.dp)
                 )
                 Column {
-                    Text(
-                        if (isUrdu) "ڈیش بورڈ ٹیمپلیٹ منتخب کریں" else "Choose Dashboard Template",
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            if (isUrdu) "ڈیش بورڈ ٹیمپلیٹ منتخب کریں" else "Choose Dashboard Template",
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
+                        )
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = MaterialTheme.colorScheme.primaryContainer
+                        ) {
+                            Text(
+                                if (isUrdu) "${DashboardTemplate.entries.size} ٹیمپلیٹ" else "${DashboardTemplate.entries.size} Offline",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
                     Text(
                         if (isUrdu) snapshot.recommendation.reasonUr else snapshot.recommendation.reasonEn,
                         style = MaterialTheme.typography.labelSmall,
@@ -133,6 +176,117 @@ fun DashboardTemplatePicker(
                     isUrdu = isUrdu,
                     onClick = { onSelectTemplate(tpl.name) }
                 )
+            }
+        }
+
+        Spacer(Modifier.height(10.dp))
+
+        Surface(
+            shape = RoundedCornerShape(12.dp),
+            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable { showOnlineGallery = !showOnlineGallery }
+                .testTag("online_template_gallery_toggle")
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(
+                        Icons.Outlined.Public,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Text(
+                        if (isUrdu) "آن لائن ٹیمپلیٹ گیلری اور لنک" else "Online Template Gallery & Reference URL",
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                }
+                Icon(
+                    if (showOnlineGallery) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
+                    contentDescription = if (showOnlineGallery) "Collapse" else "Expand",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+
+        AnimatedVisibility(visible = showOnlineGallery) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    if (isUrdu) {
+                        "یہاں سے آن لائن ڈیش بورڈ ڈیزائن کھولیں یا اپنا ریفرنس لنک محفوظ کریں:"
+                    } else {
+                        "Browse live BI dashboard galleries or open your own reference URL:"
+                    },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    galleryLinks.forEach { (label, url) ->
+                        AssistChip(
+                            onClick = { runCatching { uriHandler.openUri(url) } },
+                            label = { Text(label) },
+                            leadingIcon = {
+                                Icon(
+                                    Icons.Outlined.OpenInBrowser,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            },
+                            modifier = Modifier.testTag("gallery_link_${label.lowercase(Locale.ROOT).replace(" ", "_")}")
+                        )
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    OutlinedTextField(
+                        value = customRefUrl,
+                        onValueChange = { customRefUrl = it },
+                        label = { Text(if (isUrdu) "اپنا ٹیمپلیٹ لنک (URL)" else "Custom Template URL") },
+                        placeholder = { Text("https://...") },
+                        singleLine = true,
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("custom_template_url_input")
+                    )
+                    OutlinedButton(
+                        onClick = {
+                            val trimmed = customRefUrl.trim()
+                            val normalized = if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) trimmed else "https://$trimmed"
+                            if (trimmed.isNotBlank()) runCatching { uriHandler.openUri(normalized) }
+                        },
+                        enabled = customRefUrl.isNotBlank(),
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("open_custom_template_url_button")
+                    ) {
+                        Text(if (isUrdu) "کھولیں" else "Open")
+                    }
+                }
             }
         }
     }
@@ -262,6 +416,8 @@ fun DashboardSlicerBar(
     onSelectMetric: (String) -> Unit,
     onSelectSlicerValue: (String?) -> Unit,
     onClearAll: () -> Unit = { onSelectSlicerValue(null) },
+    selectedMetrics: Set<String> = emptySet(),
+    onToggleMetric: ((String) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val hasMetrics = snapshot.availableMetrics.size >= 2
@@ -273,6 +429,12 @@ fun DashboardSlicerBar(
     val accent = if (isPowerBi) parseHex("#01B8AA") else MaterialTheme.colorScheme.primary
     val goldAccent = parseHex("#F2C811")
     val isFiltered = snapshot.activeSlicerValue != null && snapshot.totalRecords < snapshot.unfilteredTotalRecords
+    val effectiveSelectedSet = when {
+        selectedMetrics.isNotEmpty() -> selectedMetrics
+        selectedMetricCol != null -> setOf(selectedMetricCol)
+        snapshot.activeMetricColumn != null -> setOf(snapshot.activeMetricColumn)
+        else -> emptySet()
+    }
 
     StudioCard(
         modifier = modifier,
@@ -303,7 +465,7 @@ fun DashboardSlicerBar(
                 }
                 Column {
                     Text(
-                        if (isUrdu) "لائیو فلٹرز اور میٹرکس (Power BI)" else "Interactive Slicers & Metrics",
+                        if (isUrdu) "لائیو فلٹرز اور ملٹی میٹرکس" else "Interactive Slicers & Multi-Metrics",
                         style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
                     )
                     Text(
@@ -315,9 +477,9 @@ fun DashboardSlicerBar(
                             }
                         } else {
                             if (isUrdu) {
-                                "کسی بھی بٹن پر ٹیپ کریں تاکہ تمام گراف خودکار اپ ڈیٹ ہوں"
+                                "ایک سے زیادہ میٹرک چنیں — ہر ایک کا الگ گراف اور معلومات بنے گی"
                             } else {
-                                "Tap any slicer or metric to cross-filter every KPI and chart live"
+                                "Pick multiple metrics — each gets its own chart & summary card"
                             }
                         },
                         style = MaterialTheme.typography.labelSmall,
@@ -326,7 +488,7 @@ fun DashboardSlicerBar(
                     )
                 }
             }
-            if (isFiltered || selectedMetricCol != null) {
+            if (isFiltered || selectedMetricCol != null || selectedMetrics.size > 1) {
                 TextButton(
                     onClick = onClearAll,
                     modifier = Modifier.testTag("dashboard_slicer_clear")
@@ -351,7 +513,11 @@ fun DashboardSlicerBar(
                     modifier = Modifier.size(14.dp)
                 )
                 Text(
-                    if (isUrdu) "میٹرک منتخب کریں" else "Measure / Metric",
+                    if (isUrdu) {
+                        "میٹرکس منتخب کریں (${effectiveSelectedSet.size} منتخب — متعدد ٹیپ کریں)"
+                    } else {
+                        "Measures / Metrics (${effectiveSelectedSet.size} selected — tap multiple)"
+                    },
                     style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -364,10 +530,21 @@ fun DashboardSlicerBar(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 snapshot.availableMetrics.forEach { metricCol ->
-                    val isSelected = metricCol == (selectedMetricCol ?: snapshot.activeMetricColumn)
+                    val isSelected = metricCol in effectiveSelectedSet
                     FilterChip(
                         selected = isSelected,
-                        onClick = { onSelectMetric(metricCol) },
+                        onClick = {
+                            if (onToggleMetric != null) onToggleMetric(metricCol) else onSelectMetric(metricCol)
+                        },
+                        leadingIcon = if (isSelected) {
+                            {
+                                Icon(
+                                    Icons.Outlined.CheckCircle,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                            }
+                        } else null,
                         label = {
                             Text(
                                 ValueParsers.toTitleCase(metricCol.replace('_', ' ')),
@@ -378,7 +555,8 @@ fun DashboardSlicerBar(
                         colors = if (isPowerBi) {
                             FilterChipDefaults.filterChipColors(
                                 selectedContainerColor = parseHex("#252423"),
-                                selectedLabelColor = goldAccent
+                                selectedLabelColor = goldAccent,
+                                selectedLeadingIconColor = goldAccent
                             )
                         } else {
                             FilterChipDefaults.filterChipColors()
@@ -1350,3 +1528,144 @@ private fun MiniDonutCard(
         }
     }
 }
+
+/**
+ * Dedicated breakdown card + separate visual graph(s) for EVERY selected dashboard metric.
+ * Rendered whenever the user selects 2 or more metrics in DashboardSlicerBar.
+ */
+@Composable
+fun MultiMetricBreakdownSection(
+    snapshot: DashboardSnapshot,
+    isUrdu: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val sections = snapshot.selectedMetricSections
+    if (sections.isEmpty()) return
+
+    val tpl = snapshot.template
+    val paletteColors = tpl.chartPaletteHex.map { parseHex(it, MaterialTheme.colorScheme.primary) }
+    val cardBg = parseHex(tpl.cardHex)
+    val cardBorder = parseHex(tpl.cardBorderHex)
+    val textMain = parseHex(tpl.textPrimaryHex)
+    val textSub = parseHex(tpl.textSecondaryHex)
+
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Text(
+            if (isUrdu) "منتخب کردہ میٹرکس کا الگ الگ تجزیہ (${sections.size})"
+            else "Separate Graphs & Insights per Selected Metric (${sections.size})",
+            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+            color = MaterialTheme.colorScheme.onBackground
+        )
+        sections.forEachIndexed { idx, sec ->
+            val accent = paletteColors[idx % paletteColors.size]
+            val secondary = paletteColors[(idx + 1) % paletteColors.size]
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = cardBg,
+                border = BorderStroke(1.dp, cardBorder),
+                shadowElevation = 2.dp,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("multi_metric_card_${sec.column.lowercase(Locale.ROOT)}")
+            ) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(4.dp)
+                            .background(accent)
+                    )
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                sec.label,
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                color = textMain
+                            )
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = accent.copy(alpha = 0.14f)
+                            ) {
+                                Text(
+                                    "${sec.count} rows",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = accent,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                )
+                            }
+                        }
+
+                        // Dedicated KPI summary strip for this metric
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            listOf(
+                                (if (isUrdu) "کل" else "Total") to ValueParsers.formatCompact(sec.total),
+                                (if (isUrdu) "اوسط" else "Avg") to ValueParsers.formatCompact(sec.average),
+                                (if (isUrdu) "کم" else "Min") to ValueParsers.formatCompact(sec.min),
+                                (if (isUrdu) "زیادہ" else "Max") to ValueParsers.formatCompact(sec.max)
+                            ).forEach { (k, v) ->
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = textMain.copy(alpha = 0.05f),
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Column(modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)) {
+                                        Text(k, style = MaterialTheme.typography.labelSmall, color = textSub, maxLines = 1)
+                                        Text(
+                                            v,
+                                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                            color = textMain,
+                                            maxLines = 1
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        // Dedicated trend chart for THIS metric
+                        sec.trendChart?.takeIf { it.points.size >= 2 }?.let { trend ->
+                            DashboardBezierAreaCard(
+                                chart = trend,
+                                cardBg = textMain.copy(alpha = 0.03f),
+                                cardBorder = cardBorder,
+                                textMain = textMain,
+                                textSub = textSub,
+                                lineColor = accent,
+                                secondaryColor = secondary,
+                                isDark = tpl.isDark,
+                                progress = 1f
+                            )
+                        }
+
+                        // Dedicated category bar chart for THIS metric
+                        sec.barChart?.takeIf { it.points.isNotEmpty() }?.let { bar ->
+                            DashboardVerticalBarsCard(
+                                chart = bar,
+                                cardBg = textMain.copy(alpha = 0.03f),
+                                cardBorder = cardBorder,
+                                textMain = textMain,
+                                textSub = textSub,
+                                barColors = listOf(accent) + paletteColors.filter { it != accent },
+                                isDark = tpl.isDark,
+                                progress = 1f
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+

@@ -88,8 +88,9 @@ object PdfDashboardRenderer {
         }
         canvas.drawRoundRect(bannerRect, 12f, 12f, bannerPaint)
 
-        // Subtle accent bar at bottom of banner (Gold for Power BI, Lime for Emerald)
-        val isDarkHeroText = tpl == DashboardTemplate.EXECUTIVE_EMERALD || tpl == DashboardTemplate.POWER_BI
+        // Subtle accent bar at bottom of banner
+        val heroLuma = (0.299 * Color.red(heroBg) + 0.587 * Color.green(heroBg) + 0.114 * Color.blue(heroBg)) / 255.0
+        val isDarkHeroText = heroLuma > 0.55
         val stripColor = if (isDarkHeroText) heroBg else secondary
         canvas.drawRoundRect(
             RectF(margin + 16f, y + bannerH - 11f, margin + 108f, y + bannerH - 7f),
@@ -123,14 +124,6 @@ object PdfDashboardRenderer {
                 RectF(pageWidth - margin - 58f, y + 18f, pageWidth - margin - 14f, y + 62f),
                 null
             )
-        } else {
-            // Clean pill badge showing active dashboard style
-            val tagTxt = if (isUrdu) tpl.titleUr else tpl.titleEn
-            val tagP = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = headerFg; textSize = 7.8f; typeface = boldTf }
-            val tw = tagP.measureText(tagTxt)
-            val pillRect = RectF(pageWidth - margin - tw - 28f, y + 20f, pageWidth - margin - 14f, y + 39f)
-            canvas.drawRoundRect(pillRect, 9.5f, 9.5f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = withAlpha(headerFg, 0.16f) })
-            canvas.drawText(tagTxt, pillRect.left + 7f, pillRect.top + 12.5f, tagP)
         }
 
         y += bannerH + 12f

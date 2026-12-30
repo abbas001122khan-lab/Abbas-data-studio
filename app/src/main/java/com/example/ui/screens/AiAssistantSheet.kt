@@ -24,6 +24,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.CloudDone
+import androidx.compose.material.icons.outlined.CloudOff
 import androidx.compose.material.icons.outlined.DeleteSweep
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Edit
@@ -51,6 +53,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.ai.rememberIsInternetOnline
 import com.example.model.StudioProject
 import com.example.ui.theme.StudioTheme
 
@@ -78,6 +81,7 @@ fun AiAssistantSheet(
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val isUrdu = StudioTheme.strings.language.code == "ur"
+    val isOnline by rememberIsInternetOnline()
     var input by remember { mutableStateOf("") }
     var showFileEditor by remember { mutableStateOf(false) }
     var fileNameDraft by remember(activeProject?.id, activeProject?.originalFileName) {
@@ -119,14 +123,54 @@ fun AiAssistantSheet(
                         )
                     }
                     Column {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                if (isUrdu) "Gemini AI اسسٹنٹ" else "Gemini AI Assistant",
+                                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
+                            )
+                            Surface(
+                                shape = RoundedCornerShape(999.dp),
+                                color = if (isOnline) StudioTheme.colors.successContainer else androidx.compose.ui.graphics.Color(0xFFFEF3C7),
+                                border = BorderStroke(
+                                    1.dp,
+                                    if (isOnline) StudioTheme.colors.success.copy(alpha = 0.35f) else androidx.compose.ui.graphics.Color(0xFFF59E0B).copy(alpha = 0.45f)
+                                ),
+                                modifier = Modifier.testTag("assistant_network_status_pill")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                ) {
+                                    Icon(
+                                        if (isOnline) Icons.Outlined.CloudDone else Icons.Outlined.CloudOff,
+                                        contentDescription = null,
+                                        tint = if (isOnline) StudioTheme.colors.success else androidx.compose.ui.graphics.Color(0xFFB45309),
+                                        modifier = Modifier.size(12.dp)
+                                    )
+                                    Text(
+                                        if (isOnline) {
+                                            if (isUrdu) "آن لائن" else "Online"
+                                        } else {
+                                            if (isUrdu) "آف لائن" else "Offline"
+                                        },
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                        color = if (isOnline) StudioTheme.colors.success else androidx.compose.ui.graphics.Color(0xFF92400E)
+                                    )
+                                }
+                            }
+                        }
                         Text(
-                            if (isUrdu) "Gemini AI اسسٹنٹ" else "Gemini AI Assistant",
-                            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
-                        )
-                        Text(
-                            if (isUrdu) "فائل کا تجزیہ، اصلاح اور مکمل رپورٹ" else "Analyzes, renames & fixes your file live",
+                            if (isOnline) {
+                                if (isUrdu) "انٹرنیٹ فعال: آن لائن تجزیہ اور مکمل رپورٹ تیار" else "Internet ready - live analysis & edits enabled"
+                            } else {
+                                if (isUrdu) "آف لائن موڈ: لوکل ڈیٹا اور ML ٹولز فعال ہیں" else "No internet - running local offline data & ML tools"
+                            },
                             style = MaterialTheme.typography.labelSmall,
-                            color = StudioTheme.colors.success
+                            color = if (isOnline) StudioTheme.colors.success else androidx.compose.ui.graphics.Color(0xFFB45309)
                         )
                     }
                 }

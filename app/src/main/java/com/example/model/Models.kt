@@ -262,8 +262,26 @@ data class ExportConfig(
     val customAuthor: String = "",
     val whiteLabelClean: Boolean = true,
     val includeOrderNumber: Boolean = false,
-    val fullDataExport: Boolean = true
-)
+    val fullDataExport: Boolean = true,
+    val pdfIncludeDashboard: Boolean = true,
+    val pdfIncludeNarrative: Boolean = true,
+    val pdfIncludeStats: Boolean = true,
+    val pdfIncludeCharts: Boolean = true,
+    val pdfIncludeForecast: Boolean = true,
+    val pdfIncludeMl: Boolean = true,
+    val pdfIncludeDataTable: Boolean = true,
+    val pdfIncludeChangeLog: Boolean = false
+) {
+    val isDataOnlyPdf: Boolean
+        get() = pdfIncludeDataTable &&
+            !pdfIncludeDashboard &&
+            !pdfIncludeNarrative &&
+            !pdfIncludeStats &&
+            !pdfIncludeCharts &&
+            !pdfIncludeForecast &&
+            !pdfIncludeMl &&
+            !pdfIncludeChangeLog
+}
 
 data class ExportedFileInfo(
     val format: OutputFormat,

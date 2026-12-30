@@ -188,6 +188,356 @@ enum class DashboardTemplate(
         positiveHex = "#059669",
         negativeHex = "#DB2777",
         chartPaletteHex = listOf("#4F46E5", "#0D9488", "#EC4899", "#F59E0B", "#8B5CF6", "#06B6D4")
+    ),
+    DASHKIT_BLUE_GOLD(
+        id = "DASHKIT_BLUE_GOLD",
+        titleEn = "Dashkit Blue & Gold",
+        titleUr = "ڈیش کٹ بلیو گولڈ",
+        subtitleEn = "Crisp White Cards, Blue & Amber Bars",
+        subtitleUr = "صاف سفید کارڈز، نیلے اور زرد بارز",
+        bestForEn = "Invoices, Billing & Revenue",
+        bestForUr = "انوائس، بلنگ اور آمدن",
+        isDark = false,
+        canvasHex = "#F4F7FB",
+        cardHex = "#FFFFFF",
+        cardBorderHex = "#E2E8F0",
+        headerBgHex = "#2563EB",
+        headerFgHex = "#FFFFFF",
+        heroCardBgHex = "#EFF6FF",
+        heroCardFgHex = "#1E3A8A",
+        primaryHex = "#2563EB",
+        secondaryHex = "#F59E0B",
+        tertiaryHex = "#0EA5E9",
+        textPrimaryHex = "#0F172A",
+        textSecondaryHex = "#64748B",
+        positiveHex = "#16A34A",
+        negativeHex = "#DC2626",
+        chartPaletteHex = listOf("#2563EB", "#F59E0B", "#0EA5E9", "#10B981", "#6366F1", "#F43F5E")
+    ),
+    TRADE_DESK_SLATE(
+        id = "TRADE_DESK_SLATE",
+        titleEn = "Trade Desk Slate",
+        titleUr = "ٹریڈ ڈیسک سلیٹ",
+        subtitleEn = "Steel Headers, Rings & Delta KPIs",
+        subtitleUr = "اسٹیل ہیڈر اور پرفارمنس رنگز",
+        bestForEn = "Team Goals, Ops & KPIs",
+        bestForUr = "ٹیم اہداف اور کارکردگی",
+        isDark = false,
+        canvasHex = "#E8EDF2",
+        cardHex = "#FFFFFF",
+        cardBorderHex = "#CBD5E1",
+        headerBgHex = "#516B84",
+        headerFgHex = "#FFFFFF",
+        heroCardBgHex = "#516B84",
+        heroCardFgHex = "#FFFFFF",
+        primaryHex = "#3B82C4",
+        secondaryHex = "#22C55E",
+        tertiaryHex = "#EF4444",
+        textPrimaryHex = "#1E293B",
+        textSecondaryHex = "#64748B",
+        positiveHex = "#16A34A",
+        negativeHex = "#DC2626",
+        chartPaletteHex = listOf("#3B82C4", "#22C55E", "#64748B", "#F59E0B", "#EF4444", "#06B6D4")
+    ),
+    DARK_SALES_ORANGE(
+        id = "DARK_SALES_ORANGE",
+        titleEn = "Executive Dark Orange",
+        titleUr = "ڈارک سیلز اورنج",
+        subtitleEn = "Obsidian Canvas, Orange & Sky Charts",
+        subtitleUr = "ڈارک کینوس، اورنج اور اسکائی چارٹس",
+        bestForEn = "Global Sales & Regional Growth",
+        bestForUr = "عالمی سیلز اور ریجنل گروتھ",
+        isDark = true,
+        canvasHex = "#0D1117",
+        cardHex = "#161B22",
+        cardBorderHex = "#30363D",
+        headerBgHex = "#161B22",
+        headerFgHex = "#F0F6FC",
+        heroCardBgHex = "#FF7A00",
+        heroCardFgHex = "#111827",
+        primaryHex = "#FF7A00",
+        secondaryHex = "#38BDF8",
+        tertiaryHex = "#22C55E",
+        textPrimaryHex = "#F0F6FC",
+        textSecondaryHex = "#8B949E",
+        positiveHex = "#3FB950",
+        negativeHex = "#F85149",
+        chartPaletteHex = listOf("#FF7A00", "#38BDF8", "#22C55E", "#A78BFA", "#FACC15", "#FB7185")
+    ),
+    HYBRID_ADS_DARK(
+        id = "HYBRID_ADS_DARK",
+        titleEn = "Ads Campaign Dark",
+        titleUr = "ایڈز کیمپین ڈارک",
+        subtitleEn = "Dark Carbon, Neon Green & Cobalt",
+        subtitleUr = "کاربن ڈارک، سبز اور نیلے گراف",
+        bestForEn = "Meta Ads, CTR, CPC & ROAS",
+        bestForUr = "ڈیجیٹل ایڈز، CTR اور ROAS",
+        isDark = true,
+        canvasHex = "#131920",
+        cardHex = "#1C242E",
+        cardBorderHex = "#2D3947",
+        headerBgHex = "#0F141A",
+        headerFgHex = "#F8FAFC",
+        heroCardBgHex = "#1F2937",
+        heroCardFgHex = "#38BDF8",
+        primaryHex = "#22C55E",
+        secondaryHex = "#3B82F6",
+        tertiaryHex = "#F59E0B",
+        textPrimaryHex = "#F1F5F9",
+        textSecondaryHex = "#94A3B8",
+        positiveHex = "#22C55E",
+        negativeHex = "#EF4444",
+        chartPaletteHex = listOf("#22C55E", "#3B82F6", "#F59E0B", "#06B6D4", "#A78BFA", "#F43F5E")
+    ),
+    FINANCE_GOLD_DARK(
+        id = "FINANCE_GOLD_DARK",
+        titleEn = "Private Banking Gold",
+        titleUr = "بینکنگ گولڈ ڈارک",
+        subtitleEn = "Matte Charcoal & Bullion Gold KPIs",
+        subtitleUr = "چارکول ڈارک اور گولڈن KPIs",
+        bestForEn = "Banking, Crypto & Wealth",
+        bestForUr = "بینکنگ، فنانس اور انویسٹمنٹ",
+        isDark = true,
+        canvasHex = "#121316",
+        cardHex = "#1B1D22",
+        cardBorderHex = "#2D3038",
+        headerBgHex = "#1A1812",
+        headerFgHex = "#FDE68A",
+        heroCardBgHex = "#D4AF37",
+        heroCardFgHex = "#111827",
+        primaryHex = "#D4AF37",
+        secondaryHex = "#10B981",
+        tertiaryHex = "#94A3B8",
+        textPrimaryHex = "#F9FAFB",
+        textSecondaryHex = "#9CA3AF",
+        positiveHex = "#34D399",
+        negativeHex = "#F87171",
+        chartPaletteHex = listOf("#D4AF37", "#10B981", "#60A5FA", "#F59E0B", "#A78BFA", "#94A3B8")
+    ),
+    ECOMMERCE_CORAL(
+        id = "ECOMMERCE_CORAL",
+        titleEn = "Retail Coral Studio",
+        titleUr = "ریٹیل کورل اسٹوڈیو",
+        subtitleEn = "Warm Blush Canvas & Coral Bars",
+        subtitleUr = "وارم کورل اور اورنج چارٹس",
+        bestForEn = "E-Commerce, Shopify & Orders",
+        bestForUr = "ای کامرس، شاپنگ اور آرڈرز",
+        isDark = false,
+        canvasHex = "#FFF7F5",
+        cardHex = "#FFFFFF",
+        cardBorderHex = "#FECDD3",
+        headerBgHex = "#BE123C",
+        headerFgHex = "#FFFFFF",
+        heroCardBgHex = "#FFE4E6",
+        heroCardFgHex = "#881337",
+        primaryHex = "#E11D48",
+        secondaryHex = "#FB923C",
+        tertiaryHex = "#0EA5E9",
+        textPrimaryHex = "#1F2937",
+        textSecondaryHex = "#6B7280",
+        positiveHex = "#059669",
+        negativeHex = "#DC2626",
+        chartPaletteHex = listOf("#E11D48", "#FB923C", "#F59E0B", "#0EA5E9", "#8B5CF6", "#10B981")
+    ),
+    HEALTHCARE_MINT(
+        id = "HEALTHCARE_MINT",
+        titleEn = "Healthcare Mint BI",
+        titleUr = "ہیلتھ کیئر منٹ BI",
+        subtitleEn = "Calm Mint Surface & Deep Teal Charts",
+        subtitleUr = "پرسکون منٹ اور گہرے ٹیل چارٹس",
+        bestForEn = "Hospitals, Labs & Clinics",
+        bestForUr = "ہسپتال، لیب اور کلینک ڈیٹا",
+        isDark = false,
+        canvasHex = "#F0FDFA",
+        cardHex = "#FFFFFF",
+        cardBorderHex = "#CCFBF1",
+        headerBgHex = "#0F766E",
+        headerFgHex = "#FFFFFF",
+        heroCardBgHex = "#14B8A6",
+        heroCardFgHex = "#FFFFFF",
+        primaryHex = "#0D9488",
+        secondaryHex = "#0284C7",
+        tertiaryHex = "#6366F1",
+        textPrimaryHex = "#134E4A",
+        textSecondaryHex = "#5F7A77",
+        positiveHex = "#059669",
+        negativeHex = "#E11D48",
+        chartPaletteHex = listOf("#0D9488", "#0284C7", "#14B8A6", "#F59E0B", "#6366F1", "#EC4899")
+    ),
+    LOGISTICS_AMBER(
+        id = "LOGISTICS_AMBER",
+        titleEn = "Logistics & Supply Amber",
+        titleUr = "لاجسٹکس ایمبر",
+        subtitleEn = "Warm Amber Accents & Fleet KPIs",
+        subtitleUr = "سپلائی چین اور ایمبر KPIs",
+        bestForEn = "Inventory, Fleet & Shipping",
+        bestForUr = "انوینٹری، شپنگ اور سپلائی چین",
+        isDark = false,
+        canvasHex = "#FFFBEB",
+        cardHex = "#FFFFFF",
+        cardBorderHex = "#FDE68A",
+        headerBgHex = "#92400E",
+        headerFgHex = "#FFFFFF",
+        heroCardBgHex = "#F59E0B",
+        heroCardFgHex = "#1F2937",
+        primaryHex = "#D97706",
+        secondaryHex = "#0F766E",
+        tertiaryHex = "#1D4ED8",
+        textPrimaryHex = "#1F2937",
+        textSecondaryHex = "#6B7280",
+        positiveHex = "#047857",
+        negativeHex = "#B91C1C",
+        chartPaletteHex = listOf("#D97706", "#0F766E", "#1D4ED8", "#78350F", "#0EA5E9", "#EF4444")
+    ),
+    SAAS_INDIGO_DARK(
+        id = "SAAS_INDIGO_DARK",
+        titleEn = "SaaS Indigo Dark",
+        titleUr = "ساس انڈیگو ڈارک",
+        subtitleEn = "Deep Night Indigo & Mint Curves",
+        subtitleUr = "نائٹ انڈیگو اور منٹ کروز",
+        bestForEn = "MRR, Churn & App Growth",
+        bestForUr = "ایپ گروتھ، صارفین اور MRR",
+        isDark = true,
+        canvasHex = "#111022",
+        cardHex = "#1B1A33",
+        cardBorderHex = "#2E2C54",
+        headerBgHex = "#1E1B4B",
+        headerFgHex = "#FFFFFF",
+        heroCardBgHex = "#4F46E5",
+        heroCardFgHex = "#FFFFFF",
+        primaryHex = "#818CF8",
+        secondaryHex = "#34D399",
+        tertiaryHex = "#F472B6",
+        textPrimaryHex = "#F1F5F9",
+        textSecondaryHex = "#A5B4FC",
+        positiveHex = "#34D399",
+        negativeHex = "#FB7185",
+        chartPaletteHex = listOf("#818CF8", "#34D399", "#F472B6", "#38BDF8", "#FBBF24", "#A78BFA")
+    ),
+    HR_STEEL_LIGHT(
+        id = "HR_STEEL_LIGHT",
+        titleEn = "Workforce Steel BI",
+        titleUr = "ایچ آر اسٹیل BI",
+        subtitleEn = "Executive Grey, Sky & Clear Tables",
+        subtitleUr = "سلیٹ گرے اور صاف ٹیبلز",
+        bestForEn = "HR, Payroll & Attendance",
+        bestForUr = "ایچ آر، تنخواہیں اور حاضری",
+        isDark = false,
+        canvasHex = "#F4F6F8",
+        cardHex = "#FFFFFF",
+        cardBorderHex = "#D8DEE6",
+        headerBgHex = "#334155",
+        headerFgHex = "#FFFFFF",
+        heroCardBgHex = "#0284C7",
+        heroCardFgHex = "#FFFFFF",
+        primaryHex = "#0284C7",
+        secondaryHex = "#475569",
+        tertiaryHex = "#0D9488",
+        textPrimaryHex = "#0F172A",
+        textSecondaryHex = "#64748B",
+        positiveHex = "#059669",
+        negativeHex = "#DC2626",
+        chartPaletteHex = listOf("#0284C7", "#475569", "#0D9488", "#F59E0B", "#6366F1", "#EC4899")
+    ),
+    MARKETING_ROSE(
+        id = "MARKETING_ROSE",
+        titleEn = "Growth Marketing Rose",
+        titleUr = "مارکیٹنگ روز",
+        subtitleEn = "Bold Rose KPIs & Plum Curves",
+        subtitleUr = "روز KPIs اور پلم کروز",
+        bestForEn = "Social Media, Leads & Funnels",
+        bestForUr = "سوشل میڈیا، لیڈز اور فنلز",
+        isDark = false,
+        canvasHex = "#FFF1F2",
+        cardHex = "#FFFFFF",
+        cardBorderHex = "#FECDD3",
+        headerBgHex = "#9F1239",
+        headerFgHex = "#FFFFFF",
+        heroCardBgHex = "#E11D48",
+        heroCardFgHex = "#FFFFFF",
+        primaryHex = "#E11D48",
+        secondaryHex = "#7C3AED",
+        tertiaryHex = "#F59E0B",
+        textPrimaryHex = "#1F2937",
+        textSecondaryHex = "#6B7280",
+        positiveHex = "#059669",
+        negativeHex = "#BE123C",
+        chartPaletteHex = listOf("#E11D48", "#7C3AED", "#F59E0B", "#0EA5E9", "#10B981", "#FB7185")
+    ),
+    EDUCATION_SKY(
+        id = "EDUCATION_SKY",
+        titleEn = "Academic Sky Report",
+        titleUr = "تعلیمی اسکائی رپورٹ",
+        subtitleEn = "Clean Ocean Blue & Warm Gold",
+        subtitleUr = "اوشن بلیو اور گولڈ چارٹس",
+        bestForEn = "Schools, Exams & Surveys",
+        bestForUr = "اسکول، امتحانات اور سروے",
+        isDark = false,
+        canvasHex = "#F0F9FF",
+        cardHex = "#FFFFFF",
+        cardBorderHex = "#BAE6FD",
+        headerBgHex = "#0369A1",
+        headerFgHex = "#FFFFFF",
+        heroCardBgHex = "#0284C7",
+        heroCardFgHex = "#FFFFFF",
+        primaryHex = "#0284C7",
+        secondaryHex = "#F59E0B",
+        tertiaryHex = "#10B981",
+        textPrimaryHex = "#0C4A6E",
+        textSecondaryHex = "#64748B",
+        positiveHex = "#059669",
+        negativeHex = "#DC2626",
+        chartPaletteHex = listOf("#0284C7", "#F59E0B", "#10B981", "#6366F1", "#EC4899", "#0EA5E9")
+    ),
+    ENERGY_FOREST_DARK(
+        id = "ENERGY_FOREST_DARK",
+        titleEn = "Energy Forest Dark",
+        titleUr = "انرجی فارسٹ ڈارک",
+        subtitleEn = "Deep Forest & Electric Lime",
+        subtitleUr = "گہرا سبز اور الیکٹرک لائم",
+        bestForEn = "Energy, Agriculture & ESG",
+        bestForUr = "توانائی، زراعت اور ESG",
+        isDark = true,
+        canvasHex = "#0B1A14",
+        cardHex = "#122920",
+        cardBorderHex = "#1F4234",
+        headerBgHex = "#064E3B",
+        headerFgHex = "#ECFDF5",
+        heroCardBgHex = "#22C55E",
+        heroCardFgHex = "#052E16",
+        primaryHex = "#22C55E",
+        secondaryHex = "#A3E635",
+        tertiaryHex = "#38BDF8",
+        textPrimaryHex = "#ECFDF5",
+        textSecondaryHex = "#86EFAC",
+        positiveHex = "#4ADE80",
+        negativeHex = "#FB7185",
+        chartPaletteHex = listOf("#22C55E", "#A3E635", "#38BDF8", "#FBBF24", "#10B981", "#2DD4BF")
+    ),
+    MINIMAL_PAPER(
+        id = "MINIMAL_PAPER",
+        titleEn = "Minimal Print White",
+        titleUr = "منیمل پرنٹ وائٹ",
+        subtitleEn = "Ultra-Clean Crisp Ink & Single Accent",
+        subtitleUr = "نہایت صاف پرنٹ فرینڈلی ڈیزائن",
+        bestForEn = "Formal PDFs & Board Packs",
+        bestForUr = "رسمی PDFs اور بورڈ رپورٹس",
+        isDark = false,
+        canvasHex = "#FFFFFF",
+        cardHex = "#FAFAFA",
+        cardBorderHex = "#E5E7EB",
+        headerBgHex = "#111827",
+        headerFgHex = "#FFFFFF",
+        heroCardBgHex = "#F3F4F6",
+        heroCardFgHex = "#111827",
+        primaryHex = "#2563EB",
+        secondaryHex = "#374151",
+        tertiaryHex = "#059669",
+        textPrimaryHex = "#111827",
+        textSecondaryHex = "#6B7280",
+        positiveHex = "#059669",
+        negativeHex = "#DC2626",
+        chartPaletteHex = listOf("#111827", "#2563EB", "#6B7280", "#059669", "#D97706", "#DC2626")
     );
 
     companion object {
@@ -215,6 +565,18 @@ data class TemplateRecommendation(
     val reasonUr: String
 )
 
+data class MetricDashboardSection(
+    val column: String,
+    val label: String,
+    val total: Double,
+    val average: Double,
+    val min: Double,
+    val max: Double,
+    val count: Int,
+    val trendChart: ChartSpec?,
+    val barChart: ChartSpec?
+)
+
 data class DashboardSnapshot(
     val template: DashboardTemplate,
     val recommendation: TemplateRecommendation,
@@ -237,7 +599,8 @@ data class DashboardSnapshot(
     val slicerColumn: String? = null,
     val slicerValues: List<String> = emptyList(),
     val activeSlicerValue: String? = null,
-    val unfilteredTotalRecords: Int = totalRecords
+    val unfilteredTotalRecords: Int = totalRecords,
+    val selectedMetricSections: List<MetricDashboardSection> = emptyList()
 )
 
 object DashboardTemplateEngine {
@@ -328,7 +691,8 @@ object DashboardTemplateEngine {
         savedTemplateName: String? = null,
         mlReport: MlLabReport? = null,
         selectedMetricCol: String? = null,
-        slicerFilterValue: String? = null
+        slicerFilterValue: String? = null,
+        selectedMetrics: Set<String> = emptySet()
     ): DashboardSnapshot {
         val recommendation = recommendTemplate(frame, analysis, mlReport)
         val template = DashboardTemplate.fromNameOrNull(savedTemplateName) ?: recommendation.template
@@ -512,6 +876,49 @@ object DashboardTemplateEngine {
             "Top ${ValueParsers.toTitleCase(catCol.replace('_', ' '))}"
         } else "Top Breakdown"
 
+        val multiCols = selectedMetrics
+            .filter { it in availableMetrics }
+            .ifEmpty { if (primaryNum != null && availableMetrics.size > 1) listOf(primaryNum) else emptyList() }
+        val metricSections = if (multiCols.size >= 2) {
+            multiCols.map { mCol ->
+                val mIdx = activeFrame.columns.indexOf(mCol)
+                var sum = 0.0
+                var mn = Double.MAX_VALUE
+                var mx = -Double.MAX_VALUE
+                var cnt = 0
+                if (mIdx >= 0) {
+                    activeFrame.rows.forEach { row ->
+                        val v = ValueParsers.parseNumber(row.getOrNull(mIdx).orEmpty())
+                        if (v != null && v.isFinite()) {
+                            sum += v
+                            if (v < mn) mn = v
+                            if (v > mx) mx = v
+                            cnt++
+                        }
+                    }
+                }
+                val safeMin = if (cnt > 0) mn else 0.0
+                val safeMax = if (cnt > 0) mx else 0.0
+                val avg = if (cnt > 0) sum / cnt else 0.0
+                val key = mCol.lowercase(Locale.ROOT)
+                val mTrend = pickOrBuildTrendChart(activeFrame, activeAnalysis, activeCharts, mCol, key, true)
+                val mBar = pickOrBuildBarChart(activeFrame, activeAnalysis, activeCharts, mCol, slicerColumn, resolvedSlicerValue, key, true)
+                MetricDashboardSection(
+                    column = mCol,
+                    label = ValueParsers.toTitleCase(mCol.replace('_', ' ')),
+                    total = sum,
+                    average = avg,
+                    min = safeMin,
+                    max = safeMax,
+                    count = cnt,
+                    trendChart = mTrend,
+                    barChart = mBar
+                )
+            }
+        } else {
+            emptyList()
+        }
+
         return DashboardSnapshot(
             template = template,
             recommendation = recommendation,
@@ -534,7 +941,8 @@ object DashboardTemplateEngine {
             slicerColumn = slicerColumn,
             slicerValues = slicerValues,
             activeSlicerValue = resolvedSlicerValue,
-            unfilteredTotalRecords = frame.rowCount
+            unfilteredTotalRecords = frame.rowCount,
+            selectedMetricSections = metricSections
         )
     }
 

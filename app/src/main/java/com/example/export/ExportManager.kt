@@ -211,21 +211,150 @@ object ExportManager {
                     )
                 }
                 OutputFormat.PDF -> {
-                    writePdfReport(
-                        context = context,
-                        outputFile = file,
-                        project = project,
-                        output = output,
-                        settings = settings,
-                        activeChangeTexts = activeChanges.map {
-                            cleanChangeText(if (project.reportLanguage == "ur") it.description else it.descriptionEn)
-                        },
-                        reportTitle = reportTitle,
-                        reportSubtitle = subtitle,
-                        brandingLine = authorLine,
-                        whiteLabelClean = config.whiteLabelClean,
-                        fullDataExport = config.fullDataExport
-                    )
+                    val rowCount = output.afterFrame.rowCount
+                    val isAscii = !StreamingPdfDataWriter.containsNonAscii(output.afterFrame)
+                    val dashTpl = DashboardTemplateEngine.recommendTemplate(output.afterFrame, output.analysis).template
+                    val selectedTpl = com.example.model.DashboardTemplate.entries.firstOrNull {
+                        it.name.equals(project.dashboardTemplateName, ignoreCase = true)
+                    } ?: dashTpl
+
+                    if (config.fullDataExport && config.isDataOnlyPdf && rowCount > 2_000 && isAscii) {
+                        // Single compressed vector PDF containing 100% of ALL rows & columns (50k-300k+)
+                        StreamingPdfDataWriter.writeFullTablePdf(
+                            outputFile = file,
+                            frame = output.afterFrame,
+                            reportTitle = reportTitle,
+                            brandingLine = authorLine,
+                            headerBgHex = selectedTpl.headerBgHex,
+                            accentHex = selectedTpl.primaryHex
+                        )
+                    } else if (config.fullDataExport && config.pdfIncludeDataTable && rowCount > 2_000 && isAscii) {
+                        // Clean executive report PDF + companion streaming PDF containing 100% of ALL rows & columns
+                        writePdfReport(
+                            context = context,
+                            outputFile = file,
+                            project = project,
+                            output = output,
+                            settings = settings,
+                            activeChangeTexts = activeChanges.map {
+                                cleanChangeText(if (project.reportLanguage == "ur") it.description else it.descriptionEn)
+                            },
+                            reportTitle = reportTitle,
+                            reportSubtitle = subtitle,
+                            brandingLine = authorLine,
+                            whiteLabelClean = config.whiteLabelClean,
+                            fullDataExport = config.fullDataExport,
+                            exportConfig = config.copy(pdfIncludeDataTable = false),
+                            externalFullDataPdfNote = "All $rowCount rows (100%) are included inside the attached complete dataset PDF file."
+                        )
+                        val fullDataPdf = File(exportDir, "${baseName}_COMPLETE_ALL_${rowCount}_ROWS.pdf")
+                        StreamingPdfDataWriter.writeFullTablePdf(
+                            outputFile = fullDataPdf,
+                            frame = output.afterFrame,
+                            reportTitle = "$reportTitle - Full Dataset ($rowCount rows)",
+                            brandingLine = authorLine,
+                            headerBgHex = selectedTpl.headerBgHex,
+                            accentHex = selectedTpl.primaryHex
+                        )
+                        if (fullDataPdf.exists()) {
+                            results.add(
+                                ExportedFileInfo(
+                                    format = OutputFormat.PDF,
+                                    filePath = fullDataPdf.absolutePath,
+                                    fileName = fullDataPdf.name,
+                                    sizeBytes = fullDataPdf.length(),
+                                    stepLabel = "Full Dataset PDF (All $rowCount rows)"
+                                )
+                            )
+                        }
+                    } else if (config.fullDataExport && config.pdfIncludeDataTable && rowCount > 4_000) {
+                        // Non-ASCII / Urdu large dataset: keep Nastaliq shaping via chunked PdfDocument parts so ZERO rows are dropped
+                        if (!config.isDataOnlyPdf) {
+                            writePdfReport(
+                                context = context,
+                                outputFile = file,
+                                project = project,
+                                output = output,
+                                settings = settings,
+                                activeChangeTexts = activeChanges.map {
+                                    cleanChangeText(if (project.reportLanguage == "ur") it.description else it.descriptionEn)
+                                },
+                                reportTitle = reportTitle,
+                                reportSubtitle = subtitle,
+                                brandingLine = authorLine,
+                                whiteLabelClean = config.whiteLabelClean,
+                                fullDataExport = config.fullDataExport,
+                                exportConfig = config.copy(pdfIncludeDataTable = false),
+                                externalFullDataPdfNote = "All $rowCount rows (100%) are saved across the attached PDF data part files."
+                            )
+                        }
+                        val chunkSize = 4_000
+                        val chunks = output.afterFrame.rows.chunked(chunkSize)
+                        chunks.forEachIndexed { cIdx, chunkRows ->
+                            val startRow = cIdx * chunkSize + 1
+                            val endRow = startRow + chunkRows.size - 1
+                            val partFile = if (config.isDataOnlyPdf && cIdx == 0) {
+                                file
+                            } else {
+                                File(exportDir, "${baseName}_DATA_PART_${cIdx + 1}_ROWS_${startRow}_TO_${endRow}.pdf")
+                            }
+                            val chunkFrame = output.afterFrame.copy(rows = chunkRows)
+                            writePdfReport(
+                                context = context,
+                                outputFile = partFile,
+                                project = project,
+                                output = output.copy(afterFrame = chunkFrame),
+                                settings = settings,
+                                activeChangeTexts = emptyList(),
+                                reportTitle = "$reportTitle (Rows $startRow-$endRow of $rowCount)",
+                                reportSubtitle = subtitle,
+                                brandingLine = authorLine,
+                                whiteLabelClean = config.whiteLabelClean,
+                                fullDataExport = true,
+                                exportConfig = ExportConfig(
+                                    pdfIncludeDashboard = false,
+                                    pdfIncludeNarrative = false,
+                                    pdfIncludeStats = false,
+                                    pdfIncludeCharts = false,
+                                    pdfIncludeForecast = false,
+                                    pdfIncludeMl = false,
+                                    pdfIncludeDataTable = true,
+                                    pdfIncludeChangeLog = false,
+                                    whiteLabelClean = config.whiteLabelClean,
+                                    fullDataExport = true
+                                ),
+                                rowNumberOffset = startRow - 1
+                            )
+                            if (partFile != file && partFile.exists()) {
+                                results.add(
+                                    ExportedFileInfo(
+                                        format = OutputFormat.PDF,
+                                        filePath = partFile.absolutePath,
+                                        fileName = partFile.name,
+                                        sizeBytes = partFile.length(),
+                                        stepLabel = "PDF Data Part ${cIdx + 1} (Rows $startRow-$endRow)"
+                                    )
+                                )
+                            }
+                        }
+                    } else {
+                        writePdfReport(
+                            context = context,
+                            outputFile = file,
+                            project = project,
+                            output = output,
+                            settings = settings,
+                            activeChangeTexts = activeChanges.map {
+                                cleanChangeText(if (project.reportLanguage == "ur") it.description else it.descriptionEn)
+                            },
+                            reportTitle = reportTitle,
+                            reportSubtitle = subtitle,
+                            brandingLine = authorLine,
+                            whiteLabelClean = config.whiteLabelClean,
+                            fullDataExport = config.fullDataExport,
+                            exportConfig = config
+                        )
+                    }
                 }
             }
             if (file.exists()) {
@@ -240,9 +369,13 @@ object ExportManager {
                 )
             }
         }
-        // Big-data safeguard: if user requested PDF/Word only on >2,000 rows (e.g. 100k–200k rows),
-        // automatically attach a full streaming CSV so ZERO rows are ever lost!
-        if (config.fullDataExport && output.afterFrame.rowCount > 2000 && OutputFormat.CSV !in chosenFormats && OutputFormat.EXCEL !in chosenFormats) {
+        // Big-data safeguard: if user exports PDF/Word on large data (e.g. 50k–300k rows),
+        // automatically attach complete 100%-rows CSV (and Excel up to 100k rows if missing) so ZERO client rows are ever lost!
+        val needsFullCsvPair = config.fullDataExport &&
+            output.afterFrame.rowCount > 5_000 &&
+            OutputFormat.CSV !in chosenFormats &&
+            OutputFormat.EXCEL !in chosenFormats
+        if (needsFullCsvPair) {
             val fullCsv = File(exportDir, "${baseName}_COMPLETE_ALL_${output.afterFrame.rowCount}_ROWS.csv")
             CsvParser.writeToFile(fullCsv, output.afterFrame)
             if (fullCsv.exists()) {
@@ -252,9 +385,34 @@ object ExportManager {
                         filePath = fullCsv.absolutePath,
                         fileName = fullCsv.name,
                         sizeBytes = fullCsv.length(),
-                        stepLabel = "Full Dataset (${output.afterFrame.rowCount} rows)"
+                        stepLabel = "Full Dataset CSV (${output.afterFrame.rowCount} rows)"
                     )
                 )
+            }
+            if (output.afterFrame.rowCount <= 100_000) {
+                val fullXlsx = File(exportDir, "${baseName}_COMPLETE_ALL_${output.afterFrame.rowCount}_ROWS.xlsx")
+                val excelSheets = buildExecutiveExcelSheets(
+                    reportTitle = reportTitle,
+                    subtitle = subtitle,
+                    authorLine = authorLine,
+                    project = project,
+                    output = output,
+                    activeChanges = activeChanges,
+                    config = config,
+                    cleanChangeText = cleanChangeText
+                )
+                XlsxParser.writeExecutiveWorkbook(fullXlsx, excelSheets)
+                if (fullXlsx.exists()) {
+                    results.add(
+                        ExportedFileInfo(
+                            format = OutputFormat.EXCEL,
+                            filePath = fullXlsx.absolutePath,
+                            fileName = fullXlsx.name,
+                            sizeBytes = fullXlsx.length(),
+                            stepLabel = "Full Dataset Excel (${output.afterFrame.rowCount} rows)"
+                        )
+                    )
+                }
             }
         }
         return results
@@ -305,29 +463,50 @@ object ExportManager {
                         tableRows = if (config.fullDataExport) frame.rows else frame.rows.take(40).map { it.take(6) }
                     )
                     OutputFormat.PDF -> {
-                        val stepOut = output.copy(
-                            afterFrame = frame,
-                            analysis = null, stats = emptyList(), charts = emptyList(), dashboard = null, prediction = null, mlReport = null
-                        )
-                        writePdfReport(
-                            context = context,
-                            outputFile = f,
-                            project = project.copy(includeAiSummary = false, includeMlLab = false, includeDataPreviewInPdf = true),
-                            output = stepOut,
-                            settings = settings,
-                            activeChangeTexts = activeChanges.filter {
-                                when (slug) {
-                                    "Cleaned_Data" -> it.worker == WorkerName.CLEANING || it.worker == WorkerName.ENTRY
-                                    "Formatted_Data" -> it.worker == WorkerName.FORMATTING
-                                    else -> true
-                                }
-                            }.map { cleanChangeText(if (project.reportLanguage == "ur") it.description else it.descriptionEn) },
-                            reportTitle = "$reportTitle — $label",
-                            reportSubtitle = subtitle,
-                            brandingLine = authorLine,
-                            whiteLabelClean = config.whiteLabelClean,
-                            fullDataExport = config.fullDataExport
-                        )
+                        if (config.fullDataExport && frame.rowCount > 2_000 && !StreamingPdfDataWriter.containsNonAscii(frame)) {
+                            StreamingPdfDataWriter.writeFullTablePdf(
+                                outputFile = f,
+                                frame = frame,
+                                reportTitle = "$reportTitle - $label",
+                                brandingLine = authorLine
+                            )
+                        } else {
+                            val stepOut = output.copy(
+                                afterFrame = frame,
+                                analysis = null, stats = emptyList(), charts = emptyList(), dashboard = null, prediction = null, mlReport = null
+                            )
+                            writePdfReport(
+                                context = context,
+                                outputFile = f,
+                                project = project.copy(includeAiSummary = false, includeMlLab = false, includeDataPreviewInPdf = true),
+                                output = stepOut,
+                                settings = settings,
+                                activeChangeTexts = activeChanges.filter {
+                                    when (slug) {
+                                        "Cleaned_Data" -> it.worker == WorkerName.CLEANING || it.worker == WorkerName.ENTRY
+                                        "Formatted_Data" -> it.worker == WorkerName.FORMATTING
+                                        else -> true
+                                    }
+                                }.map { cleanChangeText(if (project.reportLanguage == "ur") it.description else it.descriptionEn) },
+                                reportTitle = "$reportTitle — $label",
+                                reportSubtitle = subtitle,
+                                brandingLine = authorLine,
+                                whiteLabelClean = config.whiteLabelClean,
+                                fullDataExport = config.fullDataExport,
+                                exportConfig = ExportConfig(
+                                    pdfIncludeDashboard = false,
+                                    pdfIncludeNarrative = false,
+                                    pdfIncludeStats = false,
+                                    pdfIncludeCharts = false,
+                                    pdfIncludeForecast = false,
+                                    pdfIncludeMl = false,
+                                    pdfIncludeDataTable = true,
+                                    pdfIncludeChangeLog = false,
+                                    whiteLabelClean = config.whiteLabelClean,
+                                    fullDataExport = config.fullDataExport
+                                )
+                            )
+                        }
                     }
                 }
                 addFile(f, fmt, label)
@@ -399,7 +578,20 @@ object ExportManager {
                         reportTitle = "$reportTitle — Visual Analytics",
                         reportSubtitle = subtitle,
                         brandingLine = authorLine,
-                        whiteLabelClean = config.whiteLabelClean
+                        whiteLabelClean = config.whiteLabelClean,
+                        fullDataExport = false,
+                        exportConfig = ExportConfig(
+                            pdfIncludeDashboard = false,
+                            pdfIncludeNarrative = false,
+                            pdfIncludeStats = false,
+                            pdfIncludeCharts = true,
+                            pdfIncludeForecast = false,
+                            pdfIncludeMl = false,
+                            pdfIncludeDataTable = false,
+                            pdfIncludeChangeLog = false,
+                            whiteLabelClean = config.whiteLabelClean,
+                            fullDataExport = false
+                        )
                     )
                     OutputFormat.WORD -> DocxHandler.writeReport(
                         outputFile = f,
@@ -548,7 +740,7 @@ object ExportManager {
                 headerTheme = ExcelHeaderTheme.NAVY,
                 enableAutoFilter = output.afterFrame.columns.isNotEmpty() && output.afterFrame.rowCount > 0,
                 enableFreezeHeader = true,
-                addTotalsRow = output.afterFrame.rowCount in 2..50_000,
+                addTotalsRow = output.afterFrame.rowCount in 2..300_000,
                 enableConditionalFormatting = true
             )
         )
@@ -859,7 +1051,10 @@ object ExportManager {
         reportSubtitle: String,
         brandingLine: String?,
         whiteLabelClean: Boolean,
-        fullDataExport: Boolean = true
+        fullDataExport: Boolean = true,
+        exportConfig: ExportConfig = ExportConfig(whiteLabelClean = whiteLabelClean, fullDataExport = fullDataExport),
+        externalFullDataPdfNote: String? = null,
+        rowNumberOffset: Int = 0
     ) {
         val isUrdu = project.reportLanguage == "ur"
         val bodyTypeface: Typeface = if (isUrdu) {
@@ -947,36 +1142,62 @@ object ExportManager {
         val tplHeaderInt = runCatching { Color.parseColor(tpl.headerBgHex) }.getOrDefault(Color.parseColor("#1E293B"))
         val tplChartColors = tpl.chartPaletteHex.map { hex -> runCatching { Color.parseColor(hex) }.getOrDefault(tplPrimaryInt) }
 
-        // === PAGE 1: Full-Bleed Template-Matched Executive BI Dashboard ===
-        val logoBmp = if (project.branding.includeMyLogo && settings.myLogoUri.isNotBlank()) {
-            loadBitmapFromUri(context, settings.myLogoUri)
-        } else null
-        PdfDashboardRenderer.drawDashboardPage(
-            canvas = canvas,
-            pageWidth = pageWidth.toFloat(),
-            pageHeight = pageHeight.toFloat(),
-            margin = margin,
-            reportTitle = reportTitle,
-            reportSubtitle = reportSubtitle,
-            brandingLine = brandingLine,
-            logoBitmap = logoBmp,
-            snapshot = dashSnapshot,
-            bodyTypeface = bodyTypeface,
-            isUrdu = isUrdu
-        )
-        logoBmp?.recycle()
+        val showDashboard = exportConfig.pdfIncludeDashboard
+        val showNarrative = exportConfig.pdfIncludeNarrative && project.aiNarrative.isNotBlank()
+        val showStats = exportConfig.pdfIncludeStats && output.stats.isNotEmpty()
+        val showCharts = exportConfig.pdfIncludeCharts && output.charts.isNotEmpty()
+        val showForecast = exportConfig.pdfIncludeForecast && output.prediction != null
+        val showMl = exportConfig.pdfIncludeMl && output.mlReport != null
+        val showDataTable = exportConfig.pdfIncludeDataTable && output.afterFrame.columns.isNotEmpty() && output.afterFrame.rows.isNotEmpty()
+        val showChangeLog = exportConfig.pdfIncludeChangeLog && activeChangeTexts.isNotEmpty()
 
-        // Start Page 2 cleanly (white print-friendly background) for narrative, stats, detailed charts & full data
-        val hasMoreSections = (project.includeAiSummary && project.aiNarrative.isNotBlank()) ||
-            output.stats.isNotEmpty() || output.charts.isNotEmpty() || output.prediction != null ||
-            output.mlReport != null || (project.includeDataPreviewInPdf && output.afterFrame.columns.isNotEmpty()) ||
-            activeChangeTexts.isNotEmpty()
-        if (hasMoreSections) {
-            newPage(landscape = false)
+        // Track whether we have already placed content on Page 1
+        var isFreshPageOne = true
+
+        if (showDashboard) {
+            // === PAGE 1: Full-Bleed Template-Matched Executive BI Dashboard ===
+            val logoBmp = if (project.branding.includeMyLogo && settings.myLogoUri.isNotBlank()) {
+                loadBitmapFromUri(context, settings.myLogoUri)
+            } else null
+            PdfDashboardRenderer.drawDashboardPage(
+                canvas = canvas,
+                pageWidth = pageWidth.toFloat(),
+                pageHeight = pageHeight.toFloat(),
+                margin = margin,
+                reportTitle = reportTitle,
+                reportSubtitle = reportSubtitle,
+                brandingLine = brandingLine,
+                logoBitmap = logoBmp,
+                snapshot = dashSnapshot,
+                bodyTypeface = bodyTypeface,
+                isUrdu = isUrdu
+            )
+            logoBmp?.recycle()
+            isFreshPageOne = false
+
+            // Start Page 2 cleanly (white print-friendly background) for any additional ticked sections
+            val hasMoreSections = showNarrative || showStats || showCharts || showForecast || showMl || showDataTable || showChangeLog
+            if (hasMoreSections) {
+                newPage(landscape = false)
+            }
+        } else {
+            // Start cleanly on white Page 1 with running header (no dashboard page, no template name!)
+            val useLandscapeFirst = showDataTable && !showNarrative && !showStats && !showCharts && !showForecast && !showMl && output.afterFrame.columns.size > 6
+            if (useLandscapeFirst) {
+                // Switch Page 1 to landscape for crisp Data-Only wide table
+                pdf.finishPage(page)
+                pageWidth = portraitHeight
+                pageHeight = portraitWidth
+                contentWidth = pageWidth - margin * 2
+                page = pdf.startPage(PdfDocument.PageInfo.Builder(pageWidth, pageHeight, pageNum).create())
+                canvas = page.canvas
+            }
+            drawRunningHeader()
+            y = 46f
         }
 
-        // Executive Summary Callout Card (ONLY if includeAiSummary is ON)
-        if (project.includeAiSummary && project.aiNarrative.isNotBlank()) {
+        // Executive Summary Callout Card
+        if (showNarrative) {
             val textPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = Color.parseColor("#1E293B")
                 textSize = if (isUrdu) 10.5f else 9.8f
@@ -1000,13 +1221,15 @@ object ExportManager {
             layout.draw(canvas)
             canvas.restore()
             y += layout.height + boxPad * 2 + 18f
+            isFreshPageOne = false
         }
 
-        // Statistical Summary Zebra Table (ONLY if STATISTICS worker ticked)
-        if (output.stats.isNotEmpty()) {
+        // Statistical Summary Zebra Table
+        if (showStats) {
             ensureSpace(115f)
             drawSectionHeader(canvas, if (isUrdu) "شماریاتی خلاصہ" else "Statistical Summary", margin, y, bodyTypeface)
             y += 22f
+            isFreshPageOne = false
             val rowH = 20f
             val colWidths = listOf(contentWidth * 0.28f, contentWidth * 0.18f, contentWidth * 0.18f, contentWidth * 0.18f, contentWidth * 0.18f)
             val headers = listOf("Column", "Sum", "Mean", "Median", "Max")
@@ -1036,11 +1259,12 @@ object ExportManager {
             y += 16f
         }
 
-        // === VISUAL CHARTS SECTION (ONLY if GRAPH worker ticked) ===
-        if (output.charts.isNotEmpty()) {
+        // === VISUAL CHARTS SECTION ===
+        if (showCharts) {
             ensureSpace(205f)
             drawSectionHeader(canvas, if (isUrdu) "بصری تجزیہ اور چارٹس" else "Visual Analytics & Charts", margin, y, bodyTypeface)
             y += 22f
+            isFreshPageOne = false
             for (chart in output.charts.take(6)) {
                 ensureSpace(186f)
                 PdfDashboardRenderer.drawChartCard(
@@ -1062,11 +1286,13 @@ object ExportManager {
             }
         }
 
-        // === FORECAST SECTION (ONLY if PREDICTION worker ticked) ===
+        // === FORECAST SECTION ===
+        if (showForecast) {
         output.prediction?.let { pred ->
             ensureSpace(130f)
             drawSectionHeader(canvas, if (isUrdu) "مستقبل کی پیشگوئی" else "Trend Forecast & Projection", margin, y, bodyTypeface)
             y += 22f
+            isFreshPageOne = false
             val boxBg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#ECFDF5") }
             val boxBorder = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#6EE7B7"); style = Paint.Style.STROKE; strokeWidth = 1f }
             val hBox = 36f + pred.forecasts.size * 18f
@@ -1088,11 +1314,13 @@ object ExportManager {
             }
             y += hBox + 16f
         }
+        }
 
-        // === MACHINE LEARNING LAB SECTION (STRICTLY ONLY if includeMlLab is ON!) ===
-        if (project.includeMlLab) {
+        // === MACHINE LEARNING LAB SECTION ===
+        if (showMl) {
             output.mlReport?.let { ml ->
                 ensureSpace(160f)
+                isFreshPageOne = false
                 val mlHeading = when {
                     isUrdu && whiteLabelClean -> "اعلیٰ شماریاتی تجزیہ اور ماڈلنگ"
                     isUrdu -> "مشین لرننگ اور ڈیٹا سائنس لیب"
@@ -1101,6 +1329,58 @@ object ExportManager {
                 }
                 drawSectionHeader(canvas, mlHeading, margin, y, bodyTypeface)
                 y += 22f
+
+                // Recommended Model + 10-Model AutoML Leaderboard
+                ml.recommendedModel?.let { best ->
+                    ensureSpace(64f)
+                    val recBg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#ECFDF5") }
+                    val recBorder = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#10B981"); style = Paint.Style.STROKE; strokeWidth = 1f }
+                    canvas.drawRoundRect(RectF(margin, y, pageWidth - margin, y + 54f), 8f, 8f, recBg)
+                    canvas.drawRoundRect(RectF(margin, y, pageWidth - margin, y + 54f), 8f, 8f, recBorder)
+                    val titleP = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#065F46"); textSize = 10f; typeface = Typeface.create(bodyTypeface, Typeface.BOLD) }
+                    val subP = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#064E3B"); textSize = 8.8f; typeface = bodyTypeface }
+                    canvas.drawText(
+                        "#1 Recommended: ${best.modelType.label}  |  Accuracy ${best.accuracyPercent}%  |  R2 = ${String.format(Locale.ROOT, "%.3f", best.rSquared)}",
+                        margin + 12f, y + 18f, titleP
+                    )
+                    val reason = (if (isUrdu) ml.recommendationReasonUr else ml.recommendationReasonEn).ifBlank { best.bestForEn }
+                    canvas.drawText(reason.take(92), margin + 12f, y + 34f, subP)
+                    canvas.drawText(
+                        "Target: ${best.targetColumn}  |  RMSE: ${ValueParsers.formatCompact(best.rmse)}  |  MAE: ${ValueParsers.formatCompact(best.mae)}  |  Train/Test: ${best.trainCount}/${best.testCount}",
+                        margin + 12f, y + 47f, subP
+                    )
+                    y += 64f
+                }
+
+                if (ml.modelComparison.isNotEmpty()) {
+                    ensureSpace(90f)
+                    val mWidths = listOf(contentWidth * 0.08f, contentWidth * 0.34f, contentWidth * 0.14f, contentWidth * 0.14f, contentWidth * 0.15f, contentWidth * 0.15f)
+                    drawPdfTableRow(canvas, listOf("#", "Model", "Accuracy", "R2 Score", "RMSE", "MAE"), mWidths, margin, y, 19f, true, bodyTypeface)
+                    y += 19f
+                    ml.modelComparison.take(10).forEachIndexed { idx, ev ->
+                        ensureSpace(22f)
+                        drawPdfTableRow(
+                            canvas,
+                            listOf(
+                                "${ev.rank}",
+                                ev.modelType.label.take(26),
+                                "${ev.accuracyPercent}%",
+                                String.format(Locale.ROOT, "%.3f", ev.rSquared),
+                                ValueParsers.formatCompact(ev.rmse),
+                                ValueParsers.formatCompact(ev.mae)
+                            ),
+                            mWidths,
+                            margin,
+                            y,
+                            18f,
+                            false,
+                            bodyTypeface,
+                            striped = idx % 2 == 1
+                        )
+                        y += 18f
+                    }
+                    y += 14f
+                }
 
                 // Regression model highlight
                 ml.regression?.let { reg ->
@@ -1179,15 +1459,22 @@ object ExportManager {
             }
         }
 
-        // === COMPLETE ANALYZED DATA TABLE (ALL rows up to 2,000; safe head+tail + companion full CSV for 100k–200k+ big data!) ===
-        if (project.includeDataPreviewInPdf && output.afterFrame.columns.isNotEmpty() && output.afterFrame.rows.isNotEmpty()) {
+        if (!externalFullDataPdfNote.isNullOrBlank()) {
+            ensureSpace(44f)
+            val noteBg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#EEF2FF") }
+            val noteBorder = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#6366F1"); style = Paint.Style.STROKE; strokeWidth = 0.9f }
+            val noteRect = RectF(margin, y, pageWidth - margin, y + 30f)
+            canvas.drawRoundRect(noteRect, 6f, 6f, noteBg)
+            canvas.drawRoundRect(noteRect, 6f, 6f, noteBorder)
+            val noteP = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#312E81"); textSize = 8.8f; typeface = Typeface.create(bodyTypeface, Typeface.BOLD) }
+            canvas.drawText(externalFullDataPdfNote.take(108), margin + 10f, y + 18.5f, noteP)
+            y += 40f
+        }
+
+        // === COMPLETE ANALYZED DATA TABLE (100% of rows; zero truncation!) ===
+        if (showDataTable) {
             val allCols = output.afterFrame.columns
-            val isBigDataPdfGuard = fullDataExport && output.afterFrame.rowCount > 2000
-            val targetRows = when {
-                !fullDataExport -> output.afterFrame.rows.take(40)
-                isBigDataPdfGuard -> output.afterFrame.rows.take(1500) + output.afterFrame.rows.takeLast(100)
-                else -> output.afterFrame.rows
-            }
+            val targetRows = if (fullDataExport) output.afterFrame.rows else output.afterFrame.rows.take(50)
             val useLandscape = allCols.size > 6
             // Band very wide datasets (>12 cols) into readable horizontal bands so zero columns are dropped
             val colBands = if (fullDataExport) {
@@ -1197,8 +1484,12 @@ object ExportManager {
             }
 
             colBands.forEachIndexed { bandIdx, colIdxList ->
-                newPage(landscape = useLandscape)
-                val numW = if (fullDataExport) 34f else 0f
+                if (bandIdx > 0 || !isFreshPageOne) {
+                    newPage(landscape = useLandscape)
+                } else {
+                    isFreshPageOne = false
+                }
+                val numW = if (fullDataExport) 38f else 0f
                 val bandCols = colIdxList.map { allCols[it] }
                 val colW = (contentWidth - numW) / bandCols.size.coerceAtLeast(1)
                 val widths = buildList {
@@ -1215,16 +1506,15 @@ object ExportManager {
                     else -> 7.9f
                 }
                 val maxCharsPerCell = (colW / (cellTextSize * 0.56f)).toInt().coerceIn(8, 36)
-                val rowH = if (fullDataExport) 15.5f else 17f
+                val rowH = if (fullDataExport) 15.0f else 17f
                 val headerH = 19f
-                val bandNote = if (colBands.size > 1) " (Part ${bandIdx + 1}/${colBands.size}: Cols ${colIdxList.first() + 1}–${colIdxList.last() + 1})" else ""
-                val titleText = when {
-                    isBigDataPdfGuard -> if (isUrdu) "بڑا ڈیٹا (${targetRows.size} از ${output.afterFrame.rowCount} — باقی CSV/Excel میں)$bandNote"
-                        else "Large Dataset Extract (First 1,500 + Last 100 of ${output.afterFrame.rowCount} rows)$bandNote"
-                    fullDataExport -> if (isUrdu) "مکمل صاف شدہ ڈیٹا (${targetRows.size} / ${output.afterFrame.rowCount} قطاریں)$bandNote"
-                        else "Complete Analyzed Dataset (${targetRows.size} of ${output.afterFrame.rowCount} rows)$bandNote"
-                    else -> if (isUrdu) "صاف شدہ ڈیٹا کا نمونہ (${targetRows.size}/${output.afterFrame.rowCount})"
-                        else "Cleaned Data Preview (${targetRows.size} of ${output.afterFrame.rowCount} rows)"
+                val bandNote = if (colBands.size > 1) " (Part ${bandIdx + 1}/${colBands.size}: Cols ${colIdxList.first() + 1}-${colIdxList.last() + 1})" else ""
+                val titleText = if (fullDataExport) {
+                    if (isUrdu) "مکمل صاف شدہ ڈیٹا (${targetRows.size} قطاریں)$bandNote"
+                    else "Complete Analyzed Dataset (${targetRows.size} rows)$bandNote"
+                } else {
+                    if (isUrdu) "صاف شدہ ڈیٹا کا نمونہ (${targetRows.size}/${output.afterFrame.rowCount})"
+                    else "Cleaned Data Preview (${targetRows.size} of ${output.afterFrame.rowCount} rows)"
                 }
 
                 drawSectionHeader(canvas, titleText, margin, y, bodyTypeface, pageWidth - margin)
@@ -1239,7 +1529,7 @@ object ExportManager {
                         y += headerH
                     }
                     val rowCells = buildList {
-                        if (fullDataExport) add("${rIdx + 1}")
+                        if (fullDataExport) add("${rowNumberOffset + rIdx + 1}")
                         colIdxList.forEach { cIdx -> add(row.getOrNull(cIdx).orEmpty().take(maxCharsPerCell)) }
                     }
                     drawPdfTableRow(
@@ -1257,19 +1547,22 @@ object ExportManager {
                     y += rowH
                 }
             }
-            // Return to portrait for audit log
-            if (useLandscape) newPage(landscape = false) else y += 14f
+            if (showChangeLog) {
+                if (useLandscape) newPage(landscape = false) else y += 14f
+            }
         }
 
         // === APPLIED CHANGES AUDIT LOG ===
-        ensureSpace(90f)
-        drawSectionHeader(canvas, if (isUrdu) "لاگو تبدیلیاں (${activeChangeTexts.size})" else "Verified Changes Audit Log (${activeChangeTexts.size})", margin, y, bodyTypeface, pageWidth - margin)
-        y += 20f
-        val linePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#334155"); textSize = 8.8f; typeface = bodyTypeface }
-        activeChangeTexts.forEachIndexed { idx, desc ->
-            ensureSpace(15f)
-            canvas.drawText("${idx + 1}. ${desc.take(102)}", margin + 4f, y + 6f, linePaint)
-            y += 13.5f
+        if (showChangeLog) {
+            ensureSpace(90f)
+            drawSectionHeader(canvas, if (isUrdu) "لاگو تبدیلیاں (${activeChangeTexts.size})" else "Verified Changes Audit Log (${activeChangeTexts.size})", margin, y, bodyTypeface, pageWidth - margin)
+            y += 20f
+            val linePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#334155"); textSize = 8.8f; typeface = bodyTypeface }
+            activeChangeTexts.forEachIndexed { idx, desc ->
+                ensureSpace(15f)
+                canvas.drawText("${idx + 1}. ${desc.take(102)}", margin + 4f, y + 6f, linePaint)
+                y += 13.5f
+            }
         }
 
         drawPageFooter()

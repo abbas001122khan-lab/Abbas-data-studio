@@ -104,7 +104,7 @@ object XlsxParser {
                 headerTheme = theme,
                 enableAutoFilter = df.columns.isNotEmpty() && df.rowCount > 0,
                 enableFreezeHeader = df.columns.isNotEmpty(),
-                addTotalsRow = idx == 0 && df.rowCount in 2..50_000,
+                addTotalsRow = idx == 0 && df.rowCount in 2..300_000,
                 enableConditionalFormatting = true
             )
         }

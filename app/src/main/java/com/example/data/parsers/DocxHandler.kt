@@ -118,13 +118,7 @@ object DocxHandler {
 
             if (!tableTitle.isNullOrBlank() && tableColumns.isNotEmpty()) {
                 writer.write(styledParagraph(tableTitle, bold = true, sizeHalfPoints = 28, colorHex = "111827"))
-                val safeRows = if (tableRows.size > 5000) {
-                    writer.write(styledParagraph("Showing first 5,000 of ${tableRows.size} rows inside Word for fast opening. All ${tableRows.size} rows are included in the companion CSV / Excel file.", bold = false, sizeHalfPoints = 18, colorHex = "6B7280"))
-                    tableRows.take(5000)
-                } else {
-                    tableRows
-                }
-                writeWordTableStreaming(writer, tableColumns, safeRows)
+                writeWordTableStreaming(writer, tableColumns, tableRows)
             }
 
             if (!brandingLine.isNullOrBlank()) {

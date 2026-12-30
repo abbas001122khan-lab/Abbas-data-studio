@@ -5,22 +5,14 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AttachMoney
-import androidx.compose.material.icons.filled.Folder
-import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.outlined.AttachMoney
-import androidx.compose.material.icons.outlined.AutoAwesome
-import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.Payments
 import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
@@ -38,363 +30,270 @@ import androidx.compose.ui.platform.testTag
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.ai.configureAppCheck
+import com.example.core.StudioModule
+import com.example.feature.allinone.AllInOneModuleScreen
+import com.example.feature.analysis.AnalysisModuleScreen
+import com.example.feature.cleaning.CleaningModuleScreen
+import com.example.feature.dashboard.DashboardModuleScreen
+import com.example.feature.earn.EarnScreen
+import com.example.feature.entry.DataEntryModuleScreen
+import com.example.feature.filestudio.FileStudioModuleScreen
+import com.example.feature.formatting.FormattingModuleScreen
+import com.example.feature.home.HomeHubScreen
+import com.example.feature.home.ProjectWorkspaceScreen
+import com.example.feature.ocr.ImagePdfToExcelModuleScreen
+import com.example.feature.powerbi.PowerBiKitModuleScreen
+import com.example.feature.results.ResultsModuleScreen
+import com.example.feature.scripts.ScriptsModuleScreen
+import com.example.feature.settings.SettingsScreen
+import com.example.feature.templatefill.TemplateFillModuleScreen
 import com.example.i18n.AppLanguage
-import com.example.model.WorkflowStep
-import com.example.ui.components.AiOfflineBanner
-import com.example.ui.components.StudioErrorDialog
-import com.example.ui.screens.AiAssistantSheet
-import com.example.ui.screens.CustomizationScreen
-import com.example.ui.screens.EarningsScreen
-import com.example.ui.screens.ExportScreen
-import com.example.ui.screens.HomeScreen
-import com.example.ui.screens.NewProjectFlowScreen
-import com.example.ui.screens.ProcessScreen
-import com.example.ui.screens.ProjectsScreen
-import com.example.ui.screens.ReviewScreen
-import com.example.ui.screens.SettingsScreen
-import com.example.ui.screens.SplashScreen
 import com.example.ui.theme.AbbasDataStudioTheme
-import com.example.ui.theme.StudioTheme
-import com.example.viewmodel.MainTab
-import com.example.viewmodel.StudioViewModel
+import com.example.ui.workspace.MainTab
+import com.example.ui.workspace.WorkspaceViewModel
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        // REQUIRED: Configure App Check with launch intent before setContent, ViewModels, or Firebase calls
+        // Configure App Check prior to Firebase AI Logic usage
         configureAppCheck(this, intent)
         enableEdgeToEdge()
         setContent {
-            val vm: StudioViewModel = viewModel()
-            AbbasDataStudioRoot(vm)
+            val vm: WorkspaceViewModel = viewModel()
+            AbbasiWorkspaceRoot(vm)
         }
     }
 }
 
 @Composable
-fun AbbasDataStudioRoot(vm: StudioViewModel) {
-    val settings by vm.settings.collectAsStateWithLifecycle()
-    val showSplash by vm.showSplash.collectAsStateWithLifecycle()
-    val activeTab by vm.activeTab.collectAsStateWithLifecycle()
-    val workflowStep by vm.workflowStep.collectAsStateWithLifecycle()
-    val projects by vm.projects.collectAsStateWithLifecycle()
-    val activeProject by vm.activeProject.collectAsStateWithLifecycle()
-    val intakeResult by vm.intakeResult.collectAsStateWithLifecycle()
-    val dataSummary by vm.dataSummary.collectAsStateWithLifecycle()
-    val returningMemory by vm.returningMemory.collectAsStateWithLifecycle()
-    val aiSuggestions by vm.aiSuggestions.collectAsStateWithLifecycle()
-    val processState by vm.processState.collectAsStateWithLifecycle()
-    val pipelineOutput by vm.pipelineOutput.collectAsStateWithLifecycle()
-    val activeChanges by vm.activeChanges.collectAsStateWithLifecycle()
-    val activeWarnings by vm.activeWarnings.collectAsStateWithLifecycle()
-    val exportedFiles by vm.exportedFiles.collectAsStateWithLifecycle()
-    val exportConfig by vm.exportConfig.collectAsStateWithLifecycle()
-    val showExportSetupDialog by vm.showExportSetupDialog.collectAsStateWithLifecycle()
-    val isBusy by vm.isBusy.collectAsStateWithLifecycle()
-    val aiOfflineBanner by vm.aiOfflineBannerVisible.collectAsStateWithLifecycle()
-    val testingProvider by vm.testingProvider.collectAsStateWithLifecycle()
-    val testMessages by vm.providerTestMessage.collectAsStateWithLifecycle()
-    val showAssistantSheet by vm.showAssistantSheet.collectAsStateWithLifecycle()
-    val assistantMessages by vm.assistantMessages.collectAsStateWithLifecycle()
-    val assistantGenerating by vm.assistantGenerating.collectAsStateWithLifecycle()
-    val dataScientistReport by vm.dataScientistReport.collectAsStateWithLifecycle()
-    val aiRepairRunning by vm.aiRepairRunning.collectAsStateWithLifecycle()
-    val prompts by vm.prompts.collectAsStateWithLifecycle()
-    val smartMemory by vm.smartMemory.collectAsStateWithLifecycle()
-    val errorLogs by vm.errorLogs.collectAsStateWithLifecycle()
-    val currentError by vm.currentError.collectAsStateWithLifecycle()
-
-    val language = if (settings.languageCode == "ur") AppLanguage.UR else AppLanguage.EN
+fun AbbasiWorkspaceRoot(vm: WorkspaceViewModel) {
+    val state by vm.state.collectAsStateWithLifecycle()
+    val isUrdu = state.settings.languageCode == "ur"
+    val language = if (isUrdu) AppLanguage.UR else AppLanguage.EN
     val snackbarHostState = remember { SnackbarHostState() }
 
     LaunchedEffect(Unit) {
-        vm.toastEvents.collect { msg ->
+        vm.messages.collect { msg ->
             snackbarHostState.showSnackbar(msg)
         }
     }
 
     AbbasDataStudioTheme(
-        darkTheme = settings.darkMode,
+        darkTheme = state.settings.darkMode,
         language = language,
-        fontScale = settings.fontScale
+        fontScale = state.settings.fontScale
     ) {
-        if (showSplash) {
-            SplashScreen(onFinished = vm::dismissSplash)
-        } else {
-            val strings = StudioTheme.strings
-            Scaffold(
-                contentWindowInsets = WindowInsets.safeDrawing,
-                containerColor = MaterialTheme.colorScheme.background,
-                snackbarHost = { SnackbarHost(snackbarHostState) },
-                floatingActionButton = {
-                    if (workflowStep == WorkflowStep.NONE && activeTab != MainTab.HOME && activeTab != MainTab.SETTINGS) {
-                        FloatingActionButton(
-                            onClick = vm::openAssistant,
-                            containerColor = MaterialTheme.colorScheme.primaryContainer,
-                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                            modifier = Modifier.testTag("open_ai_assistant_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.AutoAwesome,
-                                contentDescription = if (language == AppLanguage.UR) "AI اسسٹنٹ کھولیں" else "Open AI Assistant"
-                            )
-                        }
-                    }
-                },
-                bottomBar = {
-                    if (workflowStep == WorkflowStep.NONE) {
-                        NavigationBar(
-                            containerColor = MaterialTheme.colorScheme.surface
-                        ) {
-                            NavigationBarItem(
-                                selected = activeTab == MainTab.HOME,
-                                onClick = { vm.selectTab(MainTab.HOME) },
-                                icon = {
-                                    Icon(
-                                        if (activeTab == MainTab.HOME) Icons.Filled.Home else Icons.Outlined.Home,
-                                        contentDescription = strings.navHome
-                                    )
-                                },
-                                label = { Text(strings.navHome, maxLines = 1) },
-                                modifier = Modifier.testTag("nav_home")
-                            )
-                            NavigationBarItem(
-                                selected = activeTab == MainTab.PROJECTS,
-                                onClick = { vm.selectTab(MainTab.PROJECTS) },
-                                icon = {
-                                    Icon(
-                                        if (activeTab == MainTab.PROJECTS) Icons.Filled.Folder else Icons.Outlined.Folder,
-                                        contentDescription = strings.navProjects
-                                    )
-                                },
-                                label = { Text(strings.navProjects, maxLines = 1) },
-                                modifier = Modifier.testTag("nav_projects")
-                            )
-                            NavigationBarItem(
-                                selected = activeTab == MainTab.EARNINGS,
-                                onClick = { vm.selectTab(MainTab.EARNINGS) },
-                                icon = {
-                                    Icon(
-                                        if (activeTab == MainTab.EARNINGS) Icons.Filled.AttachMoney else Icons.Outlined.AttachMoney,
-                                        contentDescription = strings.navEarnings
-                                    )
-                                },
-                                label = { Text(strings.navEarnings, maxLines = 1) },
-                                modifier = Modifier.testTag("nav_earnings")
-                            )
-                            NavigationBarItem(
-                                selected = activeTab == MainTab.SETTINGS,
-                                onClick = { vm.selectTab(MainTab.SETTINGS) },
-                                icon = {
-                                    Icon(
-                                        if (activeTab == MainTab.SETTINGS) Icons.Filled.Settings else Icons.Outlined.Settings,
-                                        contentDescription = strings.navSettings
-                                    )
-                                },
-                                label = { Text(strings.navSettings, maxLines = 1) },
-                                modifier = Modifier.testTag("nav_settings")
-                            )
-                        }
-                    }
-                }
-            ) { innerPadding ->
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(innerPadding)
-                ) {
-                    AiOfflineBanner(visible = aiOfflineBanner)
-
-                    Box(modifier = Modifier.weight(1f)) {
-                        val proj = activeProject
-                        when {
-                            workflowStep in listOf(
-                                WorkflowStep.NEW_CLIENT,
-                                WorkflowStep.NEW_UPLOAD,
-                                WorkflowStep.NEW_SUMMARY,
-                                WorkflowStep.NEW_INSTRUCTIONS
-                            ) && proj != null -> {
-                                NewProjectFlowScreen(
-                                    step = workflowStep,
-                                    project = proj,
-                                    intakeResult = intakeResult,
-                                    summary = dataSummary,
-                                    returningMemory = returningMemory,
-                                    prompts = prompts,
-                                    isBusy = isBusy,
-                                    onBack = {
-                                        when (workflowStep) {
-                                            WorkflowStep.NEW_CLIENT -> vm.closeWorkflow()
-                                            WorkflowStep.NEW_UPLOAD -> vm.goToStep(WorkflowStep.NEW_CLIENT)
-                                            WorkflowStep.NEW_SUMMARY -> vm.goToStep(WorkflowStep.NEW_UPLOAD)
-                                            WorkflowStep.NEW_INSTRUCTIONS -> vm.goToStep(WorkflowStep.NEW_SUMMARY)
-                                            else -> vm.closeWorkflow()
-                                        }
-                                    },
-                                    onCheckClient = vm::checkReturningClient,
-                                    onSaveClientDetails = vm::updateClientDetails,
-                                    onFilePicked = vm::handleUploadedFile,
-                                    onSelectSheet = vm::selectExcelSheet,
-                                    onApplySuggestedPrice = vm::applySuggestedPrice,
-                                    onUpdateInstructions = vm::updateInstructions,
-                                    onGoToStep = vm::goToStep
-                                )
-                            }
-
-                            workflowStep == WorkflowStep.CUSTOMIZE && proj != null -> {
-                                CustomizationScreen(
-                                    project = proj,
-                                    suggestions = aiSuggestions,
-                                    onBack = { vm.goToStep(WorkflowStep.NEW_INSTRUCTIONS) },
-                                    onSelectWorkMode = vm::setWorkMode,
-                                    onApplyQuickOrder = vm::applyQuickOrder,
-                                    onToggleSuggestion = vm::toggleSuggestion,
-                                    onToggleWorker = vm::toggleWorker,
-                                    onSelectAiProvider = vm::setProjectAiProvider,
-                                    onSelectReportLanguage = vm::setReportLanguage,
-                                    onUpdateBranding = vm::updateBranding,
-                                    onToggleFormat = vm::toggleOutputFormat,
-                                    onSetIncludeMlLab = vm::setIncludeMlLab,
-                                    onSetIncludeAiAutoFix = vm::setIncludeAiAutoFix,
-                                    onSetIncludeAiSummary = vm::setIncludeAiSummary,
-                                    onSetIncludeDataPreviewInPdf = vm::setIncludeDataPreviewInPdf,
-                                    onStartWork = vm::startProcessing
-                                )
-                            }
-
-                            workflowStep == WorkflowStep.PROCESSING -> {
-                                ProcessScreen(
-                                    state = processState,
-                                    onCancel = vm::cancelProcessing
-                                )
-                            }
-
-                            workflowStep == WorkflowStep.REVIEW && proj != null && pipelineOutput != null -> {
-                                ReviewScreen(
-                                    project = proj,
-                                    output = pipelineOutput!!,
-                                    changes = activeChanges,
-                                    warnings = activeWarnings,
-                                    dataScientistReport = dataScientistReport,
-                                    aiRepairRunning = aiRepairRunning,
-                                    onRunAiAutoFix = vm::runAiDataScientistFix,
-                                    onBack = { vm.goToStep(WorkflowStep.CUSTOMIZE) },
-                                    onToggleChange = vm::toggleChangeReverted,
-                                    onFixWarning = vm::applyWarningFix,
-                                    onAddColumn = vm::addManualColumn,
-                                    onRenameColumn = vm::renameManualColumn,
-                                    onReplaceValue = vm::replaceManualValue,
-                                    onSelectPalette = vm::setChartPalette,
-                                    onSelectDashboardTemplate = vm::setDashboardTemplate,
-                                    onRegenerateNarrative = vm::regenerateNarrative,
-                                    onFinalizeExport = vm::finalizeToExport
-                                )
-                            }
-
-                            workflowStep == WorkflowStep.EXPORT && proj != null -> {
-                                ExportScreen(
-                                    project = proj,
-                                    exportedFiles = exportedFiles,
-                                    exportConfig = exportConfig,
-                                    showSetupDialog = showExportSetupDialog,
-                                    tickedChangesCount = activeChanges.count { !it.reverted },
-                                    isBusy = isBusy,
-                                    onBack = {
-                                        if (pipelineOutput != null) vm.goToStep(WorkflowStep.REVIEW)
-                                        else vm.closeWorkflow()
-                                    },
-                                    onDoneHome = {
-                                        vm.closeWorkflow()
-                                        vm.selectTab(MainTab.HOME)
-                                    },
-                                    onOpenSetup = vm::openExportSetupDialog,
-                                    onDismissSetup = vm::dismissExportSetupDialog,
-                                    onConfirmExport = vm::confirmAndGenerateExports,
-                                    onRegenerate = vm::generateExportFiles,
-                                    onSaveFileToUri = vm::saveExportToUri,
-                                    onShareFile = vm::shareExportFile,
-                                    onDownloadOriginal = { vm.shareOriginalFile(proj) },
-                                    onShareDeliveryMessage = vm::shareDeliveryMessage,
-                                    onStartRevision = { vm.startRevision(proj) }
-                                )
-                            }
-
-                            else -> {
-                                when (activeTab) {
-                                    MainTab.HOME -> HomeScreen(
-                                        settings = settings,
-                                        projects = projects,
-                                        onToggleTheme = vm::toggleDarkMode,
-                                        onToggleLanguage = vm::toggleLanguage,
-                                        onNewProject = vm::startNewProject,
-                                        onOpenProject = vm::openExistingProject,
-                                        onDeleteProject = vm::deleteProject,
-                                        onArchiveProject = vm::archiveProject,
-                                        onDownloadOriginal = vm::shareOriginalFile,
-                                        onRepeatProject = vm::repeatProject,
-                                        onStartRevision = vm::startRevision,
-                                        onOpenAiAssistant = vm::openAssistant
-                                    )
-                                    MainTab.PROJECTS -> ProjectsScreen(
-                                        projects = projects,
-                                        onNewProject = vm::startNewProject,
-                                        onOpenProject = vm::openExistingProject,
-                                        onDeleteProject = vm::deleteProject,
-                                        onArchiveProject = vm::archiveProject,
-                                        onDownloadOriginal = vm::shareOriginalFile,
-                                        onRepeatProject = vm::repeatProject
-                                    )
-                                    MainTab.EARNINGS -> EarningsScreen(
-                                        projects = projects,
-                                        onUpdateAmount = vm::updateProjectAmount
-                                    )
-                                    MainTab.SETTINGS -> SettingsScreen(
-                                        settings = settings,
-                                        testingProvider = testingProvider,
-                                        testMessages = testMessages,
-                                        prompts = prompts,
-                                        errorLogs = errorLogs,
-                                        memoryCount = smartMemory.size,
-                                        onSetDarkMode = vm::setDarkMode,
-                                        onSetLanguage = vm::setLanguage,
-                                        onSetFontScale = vm::setFontScale,
-                                        onSetAiMode = vm::setAiProviderMode,
-                                        onSetAutoFallback = vm::setAutoFallback,
-                                        onUpdateKey = vm::updateApiKey,
-                                        onTestConnection = vm::testProviderConnection,
-                                        onOpenAiAssistant = vm::openAssistant,
-                                        onUpdateMyName = vm::updateMyName,
-                                        onUpdateLogoUri = vm::updateMyLogoUri,
-                                        onUpdatePictureUri = vm::updateMyPictureUri,
-                                        onResetMemory = vm::resetSmartMemory,
-                                        onSavePrompt = vm::savePrompt,
-                                        onDeletePrompt = vm::deletePrompt,
-                                        onClearErrorLogs = vm::clearErrorLogs
-                                    )
-                                }
-                            }
-                        }
-                    }
+        Scaffold(
+            contentWindowInsets = WindowInsets.safeDrawing,
+            containerColor = MaterialTheme.colorScheme.background,
+            snackbarHost = { SnackbarHost(snackbarHostState) },
+            bottomBar = {
+                NavigationBar {
+                    NavigationBarItem(
+                        selected = state.mainTab == MainTab.HOME || state.inProjectWorkspace || state.activeModule != null,
+                        onClick = { vm.selectMainTab(MainTab.HOME) },
+                        icon = { Icon(Icons.Outlined.Home, contentDescription = "Home") },
+                        label = { Text(if (isUrdu) "ہوم" else "Home") },
+                        modifier = Modifier.testTag("nav_tab_home")
+                    )
+                    NavigationBarItem(
+                        selected = state.mainTab == MainTab.EARN && state.activeModule == null && !state.inProjectWorkspace,
+                        onClick = { vm.selectMainTab(MainTab.EARN) },
+                        icon = { Icon(Icons.Outlined.Payments, contentDescription = "Earn") },
+                        label = { Text(if (isUrdu) "کمائی" else "Earn") },
+                        modifier = Modifier.testTag("nav_tab_earn")
+                    )
+                    NavigationBarItem(
+                        selected = state.mainTab == MainTab.SETTINGS && state.activeModule == null && !state.inProjectWorkspace,
+                        onClick = { vm.selectMainTab(MainTab.SETTINGS) },
+                        icon = { Icon(Icons.Outlined.Settings, contentDescription = "Settings") },
+                        label = { Text(if (isUrdu) "سیٹنگز" else "Settings") },
+                        modifier = Modifier.testTag("nav_tab_settings")
+                    )
                 }
             }
+        ) { innerPadding ->
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+            ) {
+                when {
+                    state.activeModule == StudioModule.DATA_ENTRY -> DataEntryModuleScreen(
+                        state = state,
+                        onStepChange = vm::setStep,
+                        onExitHome = vm::exitToHome,
+                        onDismissError = vm::clearError,
+                        onUpdateRules = vm::updateEntryRules,
+                        onUpdateRows = vm::updateEntryRows,
+                        onPreparePreview = vm::prepareEntryPreview,
+                        onApproveApply = vm::approveAndApplyEntry,
+                        onUndo = vm::undoLastChange,
+                        onUploadFileUri = vm::uploadFileFromEntry
+                    )
 
-            if (showAssistantSheet) {
-                AiAssistantSheet(
-                    messages = assistantMessages,
-                    isGenerating = assistantGenerating,
-                    hasActiveProject = activeProject != null,
-                    activeProject = activeProject,
-                    projects = projects,
-                    onSelectProject = vm::selectAssistantProject,
-                    onRenameFile = vm::renameProjectFile,
-                    onSendPrompt = vm::askAiAssistant,
-                    onClearChat = vm::clearAssistantChat,
-                    onDismiss = vm::closeAssistant
-                )
-            }
+                    state.activeModule == StudioModule.CLEANING -> CleaningModuleScreen(
+                        state = state,
+                        onStepChange = vm::setStep,
+                        onExitHome = vm::exitToHome,
+                        onDismissError = vm::clearError,
+                        onImportUri = vm::importFileFromUri,
+                        onCancelImport = vm::cancelImport,
+                        onLoadSample = vm::loadKnownAnswerSampleIntoCleaning,
+                        onSelectSheet = vm::selectImportSheet,
+                        onSetHeaderRow = vm::setHeaderRowIndex,
+                        onUpdatePlan = vm::updateCleaningPlan,
+                        onPreparePreview = vm::prepareCleaningPreview,
+                        onApproveApply = vm::approveAndApplyCleaning,
+                        onUndo = vm::undoLastChange
+                    )
 
-            currentError?.let { err ->
-                StudioErrorDialog(error = err, onDismiss = vm::clearError)
+                    state.activeModule == StudioModule.FORMATTING -> FormattingModuleScreen(
+                        state = state,
+                        onStepChange = vm::setStep,
+                        onExitHome = vm::exitToHome,
+                        onDismissError = vm::clearError,
+                        onToggleColumn = vm::toggleFormattingColumn,
+                        onUpdateRule = vm::updateFormatRule,
+                        onUpdateRename = vm::updateRename,
+                        onUpdateSplit = vm::updateSplitOp,
+                        onUpdateMerge = vm::updateMergeOp,
+                        onPreparePreview = vm::prepareFormattingPreview,
+                        onApproveApply = vm::approveAndApplyFormatting,
+                        onUndo = vm::undoLastChange,
+                        onSaveTemplate = vm::saveFormattingTemplate,
+                        onLoadTemplate = vm::loadFormattingTemplate
+                    )
+
+                    state.activeModule == StudioModule.ANALYSIS -> AnalysisModuleScreen(
+                        state = state,
+                        onStepChange = vm::setStep,
+                        onExitHome = vm::exitToHome,
+                        onDismissError = vm::clearError,
+                        onSelectColumns = vm::updateAnalysisSelection,
+                        onRunAnalysis = vm::runAnalysis
+                    )
+
+                    state.activeModule == StudioModule.DASHBOARD -> DashboardModuleScreen(
+                        state = state,
+                        onStepChange = vm::setStep,
+                        onExitHome = vm::exitToHome,
+                        onDismissError = vm::clearError,
+                        onUpdateConfig = vm::updateDashboardConfig,
+                        onExportXlsxToUri = vm::exportDashboardXlsxToUri,
+                        onOpenTemplateImport = { vm.openModule(StudioModule.TEMPLATE_FILL) },
+                        onConfirmToResults = vm::confirmDashboardToResults
+                    )
+
+                    state.activeModule == StudioModule.TEMPLATE_FILL -> TemplateFillModuleScreen(
+                        state = state,
+                        onStepChange = vm::setStep,
+                        onExitHome = vm::exitToHome,
+                        onDismissError = vm::clearError,
+                        onImportTemplateUri = vm::importTemplateFromUri,
+                        onUpdateMapping = vm::updateTemplateMapping,
+                        onFillTemplateCopy = vm::fillTemplateCopy,
+                        onSaveFilledCopyToUri = vm::saveFilledTemplateToUri
+                    )
+
+                    state.activeModule == StudioModule.POWER_BI_KIT -> PowerBiKitModuleScreen(
+                        state = state,
+                        onStepChange = vm::setStep,
+                        onExitHome = vm::exitToHome,
+                        onDismissError = vm::clearError,
+                        onToggleTable = vm::togglePowerBiTable,
+                        onSelectTheme = vm::selectPowerBiTheme,
+                        onRebuildBundle = vm::rebuildPowerBiBundle,
+                        onExportZipToUri = vm::exportPowerBiZipToUri
+                    )
+
+                    state.activeModule == StudioModule.FILE_STUDIO -> FileStudioModuleScreen(
+                        state = state,
+                        onStepChange = vm::setStep,
+                        onExitHome = vm::exitToHome,
+                        onDismissError = vm::clearError,
+                        onUpdateOptions = vm::updateFileStudioOptions,
+                        onExportToUri = vm::exportFileStudioToUri
+                    )
+
+                    state.activeModule == StudioModule.IMAGE_PDF_TO_EXCEL -> ImagePdfToExcelModuleScreen(
+                        state = state,
+                        onStepChange = vm::setStep,
+                        onExitHome = vm::exitToHome,
+                        onDismissError = vm::clearError,
+                        onPickFileUri = vm::pickOcrFileUri,
+                        onSetConsent = vm::setOcrConsent,
+                        onExtractWithGemini = vm::extractOcrWithGemini,
+                        onUpdateCell = vm::updateOcrCell,
+                        onExportXlsxToUri = vm::exportOcrXlsxToUri,
+                        onSaveToSharedDataset = vm::loadOcrIntoSharedDataset
+                    )
+
+                    state.activeModule == StudioModule.SCRIPTS -> ScriptsModuleScreen(
+                        state = state,
+                        onStepChange = vm::setStep,
+                        onExitHome = vm::exitToHome,
+                        onDismissError = vm::clearError,
+                        onSelectScriptCols = vm::selectScriptColumns,
+                        onExportZipToUri = vm::exportScriptsZipToUri
+                    )
+
+                    state.activeModule == StudioModule.ALL_IN_ONE -> AllInOneModuleScreen(
+                        state = state,
+                        onStepChange = vm::setStep,
+                        onExitHome = vm::exitToHome,
+                        onDismissError = vm::clearError,
+                        onUpdateOptions = vm::updateAllInOneOptions,
+                        onRunPipeline = vm::runAllInOnePipeline,
+                        onExportDeliveryZipToUri = vm::exportAllInOneDeliveryZipToUri
+                    )
+
+                    state.activeModule == StudioModule.RESULTS -> ResultsModuleScreen(
+                        state = state,
+                        onStepChange = vm::setStep,
+                        onExitWorkspace = vm::exitToHome,
+                        onDismissError = vm::clearError,
+                        onToggleItem = vm::toggleResultItem,
+                        onSetAllItems = vm::setAllResultItems,
+                        onRemoveItem = vm::removeResultItem,
+                        onUpdateSelection = vm::updateResultSelection,
+                        onExportZipToUri = vm::exportResultsZipToUri,
+                        onExportSingleToUri = vm::exportResultsSingleToUri
+                    )
+
+                    state.inProjectWorkspace -> ProjectWorkspaceScreen(
+                        state = state,
+                        onBackToHome = vm::exitWorkspaceToHome,
+                        onOpenModule = vm::openModule
+                    )
+
+                    state.mainTab == MainTab.EARN -> EarnScreen(
+                        orders = state.earnOrders,
+                        isUrdu = isUrdu,
+                        onAddOrder = vm::addEarnOrder,
+                        onCycleStatus = vm::cycleEarnOrderStatus,
+                        onDeleteOrder = vm::deleteEarnOrder
+                    )
+
+                    state.mainTab == MainTab.SETTINGS -> SettingsScreen(
+                        settings = state.settings,
+                        onToggleTheme = vm::toggleDarkMode,
+                        onToggleLanguage = vm::toggleLanguage,
+                        onUpdateFontScale = vm::updateFontScale,
+                        onUpdateProfileName = vm::updateProfileName,
+                        onSaveApiKeys = vm::saveOptionalApiKeys
+                    )
+
+                    else -> HomeHubScreen(
+                        state = state,
+                        onToggleTheme = vm::toggleDarkMode,
+                        onToggleLanguage = vm::toggleLanguage,
+                        onCreateProject = vm::createProject,
+                        onSelectProject = vm::selectProject,
+                        onDeleteProject = vm::deleteProject,
+                        onOpenModule = vm::openModule
+                    )
+                }
             }
         }
     }

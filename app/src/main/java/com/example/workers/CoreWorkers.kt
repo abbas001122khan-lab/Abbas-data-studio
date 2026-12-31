@@ -205,7 +205,17 @@ object CleaningWorker {
             }
         }
 
-        // 4. Infer column types & respect explicit fillEmptyCells option (default: false — never invent data silently)
+        // 4. Algorithmic Problem Fixer (Excel formula errors, junk placeholders, verified formulas/lookups, spelling typos)
+        val pfResult = ProblemFixer.run(
+            input = DataFrame(colsAfterDrop, rowsAfterDrop, input.sheetName),
+            isUrdu = isUrdu
+        )
+        changes.addAll(pfResult.changes)
+        logs.addAll(pfResult.logs)
+        warnings.addAll(pfResult.warnings)
+        rowsAfterDrop = pfResult.frame.rows
+
+        // 5. Infer column types & respect explicit fillEmptyCells option (default: false — never invent data silently)
         val interim = DataFrame(colsAfterDrop, rowsAfterDrop, input.sheetName)
         val types = ValueParsers.inferColumnTypes(interim)
         val mutableRows = rowsAfterDrop.map { it.toMutableList() }.toMutableList()
@@ -282,7 +292,7 @@ object CleaningWorker {
             logs.add("Cleaning: preserved $totalBlankCells blank cells unchanged")
         }
 
-        // 5. Warnings: negative prices, future dates (> today + 1 year), outliers (> 100x median)
+        // 6. Warnings: negative prices, future dates (> today + 1 year), outliers (> 100x median)
         val oneYearAheadDay = (Calendar.getInstance().apply { add(Calendar.YEAR, 1) }.timeInMillis) / 86_400_000L
         colsAfterDrop.forEachIndexed { cIdx, colName ->
             val colType = types[colName]

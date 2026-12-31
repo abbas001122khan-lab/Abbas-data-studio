@@ -33,8 +33,10 @@ import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.ExpandLess
 import androidx.compose.material.icons.outlined.ExpandMore
+import androidx.compose.material.icons.outlined.HelpOutline
 import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.Memory
+import androidx.compose.material.icons.outlined.MenuBook
 import androidx.compose.material.icons.outlined.TextSnippet
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
@@ -114,6 +116,7 @@ fun SettingsScreen(
     var showPromptsDialog by remember { mutableStateOf(false) }
     var showErrorLogsDialog by remember { mutableStateOf(false) }
     var expandAdvancedKeys by remember { mutableStateOf(false) }
+    var expandedGuideId by remember { mutableStateOf<String?>(null) }
 
     val logoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) {
@@ -299,6 +302,187 @@ fun SettingsScreen(
                             modifier = Modifier.size(16.dp).padding(top = 2.dp)
                         )
                         Text(line, style = MaterialTheme.typography.bodyMedium)
+                    }
+                }
+            }
+        }
+
+        // Guided Section: Complete Step-by-Step App Guide & Troubleshooting (English & Urdu)
+        item {
+            val guideTopics = remember(isUrdu) {
+                if (isUrdu) {
+                    listOf(
+                        Triple(
+                            "guide_steps",
+                            "1. ایپ کیسے چلتا ہے؟ (7 خودکار مراحل)",
+                            "Home اسکرین پر 'New Project' دبائیں اور فائل (CSV/Excel/Word/PDF) اپ لوڈ کریں۔ ایپ خودکار 7 مراحل چلاتا ہے:\n• 1. فائل اپ لوڈ (اصلی فائل محفوظ رہتی ہے، کبھی تبدیل نہیں ہوتی)\n• 2. صفائی (ڈپلیکیٹ، خالی جگہ، فارمولا ایررز، ہجے)\n• 3. فارمیٹنگ (تاریخیں، قیمتیں اور کالم ٹائپس)\n• 4. تجزیہ اور شماریات (Statistics ورکر لازمی آن رہتا ہے)\n• 5. سمری (صرف درست اعداد پر مبنی خلاصہ)\n• 6. ڈیش بورڈ (KPIs اور چارٹس)\n• 7. فائنل فائلیں (PDF / Excel / Word / CSV)"
+                        ),
+                        Triple(
+                            "guide_scientist",
+                            "2. AI ڈیٹا سائنٹسٹ اور اسسٹنٹ سے کام کیسے لیں؟",
+                            "• ڈیٹا سائنٹسٹ ایپ کے اندر موجود ہے اور خودکار صفائی، ہجے درستگی، ڈپلیکیٹس اور غلط نمبروں کی اصلاح کرتا ہے۔\n• Review اسکرین یا AI Assistant میں سادہ اردو یا انگریزی حکم لکھیں، مثلاً: \"lhr کو Lahore کر دیں\" یا \"خالی سیلز چیک کریں\"۔\n• ہر تبدیلی کا Undo / Revert بٹن موجود ہے۔\n• نوٹ: فرضی ML ماڈل بند (OFF) رکھا گیا ہے تاکہ رپورٹ میں کوئی غلط دعویٰ شامل نہ ہو۔"
+                        ),
+                        Triple(
+                            "guide_errors",
+                            "3. Excel فارمولا ایررز اور خالی سیلز کیسے ٹھیک ہوتے ہیں؟",
+                            "• #ERROR!، #REF!، #DIV/0!، #VALUE!، #NAME?، #N/A، #SPILL!، #CALC!، Err:5xx اور NaN کو صاف کر کے خالی رکھا جاتا ہے — کبھی فرضی 0 نہیں ڈالا جاتا۔\n• صرف وہی خالی سیلز پُر ہوتے ہیں جن کا پکا حساب ڈیٹا میں موجود ہو (مثلاً Total = Qty × Price، Profit = Revenue − Cost)۔\n• اگر شک ہو تو ایپ اندازہ نہیں لگاتا بلکہ آپ سے پوچھتا ہے (Fill Median / Fill Mode / Clear Errors بٹن)۔"
+                        ),
+                        Triple(
+                            "guide_dashboard",
+                            "4. ڈیش بورڈ اور ٹیمپلیٹ امیج اپ لوڈ",
+                            "• ڈیش بورڈ خودکار تجزیہ شدہ حقیقی ڈیٹا لوڈ کرتا ہے۔\n• 'Upload Template Image' دبائیں اور اپنی پسند کا ڈیش بورڈ اسکرین شاٹ منتخب کریں۔\n• ایپ پہلے لوکل طور پر 20 کوڈ شدہ ٹیمپلیٹس سے میچ کرتا ہے۔ اگر میچ کمزور ہو تو Gemini AI بہتر لے آؤٹ منتخب کر کے حقیقی ڈیٹا بھرتا ہے۔"
+                        ),
+                        Triple(
+                            "guide_export",
+                            "5. فائنل فائلیں کیسے بنائیں؟ (PDF / Excel / Word / CSV)",
+                            "• Final Files اسکرین پر 3 چیک باکس موجود ہیں: Analyzed Data، Summary، Dashboard۔\n• ایک کلک پری سیٹس: All 3 (تینوں)، Only Data (صرف ڈیٹا)، Only Dashboard (صرف ڈیش بورڈ)، Only Summary (صرف سمری)۔\n• فارمیٹ منتخب کریں (PDF، Excel، Word، CSV) اور Generate دبائیں۔\n• نوٹ: CSV ہمیشہ ڈیٹا ٹیبل محفوظ کرتا ہے۔ صرف ڈیش بورڈ یا سمری کے لیے PDF/Excel/Word منتخب کریں۔"
+                        ),
+                        Triple(
+                            "guide_accuracy",
+                            "6. Accuracy Audit Gate (فائل 'Not Final' کیوں دکھاتی ہے؟)",
+                            "• ایپ تمام نمبرز کوڈ سے دو مختلف طریقوں (BigDecimal + Kahan) سے چیک کرتا ہے۔\n• شروع کی قطاریں، آخری قطاریں، حذف شدہ قطاریں اور سمری کا ہر عدد میچ کیا جاتا ہے۔\n• اگر کوئی عدد یا CSV قطار میچ نہ ہو تو ایپ حفاظت کے لیے فائل کو Final مارک نہیں کرتا۔ کارڈ میں لکھا مسئلہ دیکھ کر درست کریں۔"
+                        ),
+                        Triple(
+                            "guide_fiverr",
+                            "7. Fiverr آرڈر ($20–$50) ڈیلیوری چیک لسٹ",
+                            "• White-Label Clean آن رکھیں تاکہ ایپ یا AI کا کوئی نام نہ آئے۔\n• Excel میں Cleaned Data + Pivot Summary + Statistics شامل کریں۔\n• PDF میں صاف ڈیش بورڈ + تصدیق شدہ سمری بھیجیں۔\n• ہمیشہ Verify کریں کہ Accuracy کارڈ 'Accuracy Verified — Final' (سبز) دکھا رہا ہو۔\n• کلائنٹ کی اصلی فائل الگ بیک اپ رکھیں (Original File کارڈ سے)۔"
+                        ),
+                        Triple(
+                            "guide_faq",
+                            "8. عام مسائل اور حل (Troubleshooting)",
+                            "• انٹرنیٹ بند ہو؟ فکر نہ کریں: صفائی، فارمیٹنگ، شماریات، چارٹس، پرابلم فکسر اور PDF/Excel ایکسپورٹ سب آف لائن چلتے ہیں۔\n• بڑی فائل (10,000+ قطاریں)؟ ایپ اسٹریمنگ PDF اور تیز CSV/Excel استعمال کرتا ہے تاکہ ایک بھی قطار ضائع نہ ہو۔\n• کیا API Key لازمی ہے؟ نہیں! بلٹ اِن Gemini اور تمام لوکل انجن بغیر کسی کی کے کام کرتے ہیں۔\n• کوئی تبدیلی پسند نہ آئے؟ Review اسکرین پر اس تبدیلی کا ٹِک ہٹا دیں۔"
+                        )
+                    )
+                } else {
+                    listOf(
+                        Triple(
+                            "guide_steps",
+                            "1. How the App Works (7 Automatic Steps)",
+                            "Tap 'New Project' on Home and upload your CSV, Excel, Word, or PDF file. The app runs 7 automatic steps:\n• 1. Upload file (your original file is locked and never edited)\n• 2. Cleaning (duplicates, blanks, formula errors, spelling)\n• 3. Formatting (dates, prices, and column types)\n• 4. Analysis & Statistics (Statistics worker is always required ON)\n• 5. Summary (narrative verified against code-calculated numbers)\n• 6. Dashboard (KPIs, charts, and template layout)\n• 7. Final Files (PDF / Excel / Word / CSV)"
+                        ),
+                        Triple(
+                            "guide_scientist",
+                            "2. Using the Data Scientist & AI Assistant",
+                            "• The autonomous AI Data Scientist is built right into the app and inspects headers, typos, duplicates, outliers, and bad numbers.\n• Use Review or AI Assistant to run plain English or Urdu commands (e.g., \"Standardize lhr to Lahore\").\n• Every change can be undone/reverted individually.\n• Note: The over-claiming ML Lab stays OFF by default so reports stay accurate and honest."
+                        ),
+                        Triple(
+                            "guide_errors",
+                            "3. How Excel Formula Errors & Blanks Are Fixed",
+                            "• #ERROR!, #REF!, #DIV/0!, #VALUE!, #NAME?, #N/A, #SPILL!, #CALC!, Err:5xx, and NaN are cleared without inserting fake zeros.\n• Blanks are filled automatically ONLY when provable from verified math (e.g., Total = Qty × Price, Profit = Revenue − Cost) or consistent lookups.\n• Uncertain blanks ask for your approval via Fill Median, Fill Mode, or Clear Errors."
+                        ),
+                        Triple(
+                            "guide_dashboard",
+                            "4. Dashboard & Template Image Matching",
+                            "• The Dashboard automatically loads your analyzed real data.\n• Tap 'Upload Template Image' to pick any dashboard screenshot.\n• The app matches it locally across 20 coded templates first, and calls Gemini AI if confidence is low — filling only real analyzed results."
+                        ),
+                        Triple(
+                            "guide_export",
+                            "5. Exporting Final Files (PDF / Excel / Word / CSV)",
+                            "• On Final Files, use the 3 checkboxes: Analyzed Data, Summary (by Gemini), and Dashboard.\n• One-tap presets: All 3, Only Data, Only Dashboard, and Only Summary.\n• Pick PDF, Excel, Word, or CSV and tap Generate Selected Files.\n• Note: CSV always exports tabular rows — pick PDF, Excel, or Word for Dashboard-only or Summary-only files."
+                        ),
+                        Triple(
+                            "guide_accuracy",
+                            "6. Accuracy Audit Gate (Why 'Not Final' Appears)",
+                            "• All numbers are calculated in code and checked by two independent methods (exact BigDecimal forward sum and Kahan reverse sum).\n• Source vs. result rows, removed rows, every number in the summary, and exported CSV rows are reconciled.\n• If any check fails, the project is NOT marked Final until the flagged issue is resolved."
+                        ),
+                        Triple(
+                            "guide_fiverr",
+                            "7. Fiverr Delivery Checklist ($20–$50 Gigs)",
+                            "• Keep White-Label Clean ON so zero app or AI branding appears in client files.\n• Deliver Excel (Cleaned Data + Pivot Summary + Statistics) and PDF (Dashboard + verified Summary).\n• Confirm the green 'Accuracy Verified — Final' badge before sending.\n• Keep the untouched Original File backup handy from the Final Files screen."
+                        ),
+                        Triple(
+                            "guide_faq",
+                            "8. Troubleshooting & FAQ",
+                            "• Offline? Cleaning, formatting, statistics, Problem Fixer, charts, and PDF/Excel/Word/CSV exports all work offline.\n• Large files (10,000+ rows)? Streaming PDF and optimized CSV/Excel writers preserve 100% of rows.\n• Need an API key? No — built-in Gemini and local algorithms work without keys.\n• Dislike a change? Untick or revert it directly inside Review."
+                        )
+                    )
+                }
+            }
+
+            StudioCard(modifier = Modifier.testTag("settings_guide_section")) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        Icons.Outlined.MenuBook,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary
+                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            if (isUrdu) "مکمل گائیڈ — ایپ کیسے استعمال کریں" else "Guided Help — How to Use the App",
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
+                        )
+                        Text(
+                            if (isUrdu) "کسی بھی مرحلے پر پریشانی ہو تو نیچے دیے گئے عنوان کھولیں" else "Tap any topic below whenever you need step-by-step help",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    guideTopics.forEach { (id, title, body) ->
+                        val isOpen = expandedGuideId == id
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = if (isOpen) {
+                                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.28f)
+                            } else {
+                                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+                            },
+                            border = BorderStroke(
+                                1.dp,
+                                if (isOpen) MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
+                                else MaterialTheme.colorScheme.outlineVariant
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { expandedGuideId = if (isOpen) null else id }
+                                .testTag(id)
+                        ) {
+                            Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Row(
+                                        modifier = Modifier.weight(1f),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Icon(
+                                            Icons.Outlined.HelpOutline,
+                                            contentDescription = null,
+                                            tint = if (isOpen) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                        Text(
+                                            title,
+                                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                    }
+                                    Icon(
+                                        if (isOpen) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                AnimatedVisibility(visible = isOpen) {
+                                    Column {
+                                        Spacer(Modifier.height(8.dp))
+                                        Text(
+                                            body,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }

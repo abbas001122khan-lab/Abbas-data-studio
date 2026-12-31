@@ -48,9 +48,7 @@ private val QA_TRANSIENT_PHRASES = listOf(
     "too many requests",
     "deadline exceeded",
 )
-private val SPREADSHEET_ERROR_TOKENS = setOf(
-    "nan", "infinity", "-infinity", "#div/0!", "#value!", "#ref!", "#n/a", "#name?", "#num!", "err:"
-)
+// Formula error token detection delegates to ProblemFixer.isFormulaErrorToken (single source of truth).
 
 data class StepQaResult(
     val worker: WorkerName,
@@ -530,8 +528,7 @@ Optional Extras Included: ML Lab=${output.mlReport != null}, Charts=${output.cha
                 var count = 0
                 for (r in rows) {
                     for (c in r.indices) {
-                        val lower = r[c].trim().lowercase(Locale.ROOT)
-                        if (lower in SPREADSHEET_ERROR_TOKENS || lower.startsWith("err:")) {
+                        if (com.example.workers.ProblemFixer.isFormulaErrorToken(r[c])) {
                             r[c] = ""
                             count++
                         }
@@ -860,9 +857,6 @@ Optional Extras Included: ML Lab=${output.mlReport != null}, Charts=${output.cha
 
     private fun countBadTokens(frame: DataFrame): Int =
         frame.rows.sumOf { row ->
-            row.count {
-                val t = it.trim().lowercase(Locale.ROOT)
-                t in SPREADSHEET_ERROR_TOKENS || t.startsWith("err:")
-            }
+            row.count { com.example.workers.ProblemFixer.isFormulaErrorToken(it) }
         }
 }

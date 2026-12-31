@@ -303,6 +303,16 @@ object AiDataScientist {
                     if (nonMissing.isEmpty()) continue
 
                     val strat = fix.strategy.uppercase(Locale.ROOT)
+                    val colLower = cols[cIdx].lowercase(Locale.ROOT)
+                    val isSensitiveNonZeroCol = listOf(
+                        "price", "revenue", "sales", "amount", "salary", "cost", "total", "rate",
+                        "profit", "margin", "tax", "date", "time", "id", "phone", "email", "age",
+                        "score", "rating", "percent"
+                    ).any { colLower.contains(it) }
+                    if (strat == "ZERO" && isSensitiveNonZeroCol) {
+                        logs.add("AI Data Scientist: skipped fake ZERO fill on '${cols[cIdx]}' (needs verified math or user approval)")
+                        continue
+                    }
                     val numericVals = nonMissing.mapNotNull { ValueParsers.parseNumber(it) }
                     val replacement = when {
                         fix.replaceValue.isNotBlank() && strat.isBlank() -> fix.replaceValue
@@ -558,12 +568,12 @@ object AiDataScientist {
                     if (removed > 0) {
                         rows = unique
                         totalCellsModified += removed
-                        val descEn = "[AI Data Scientist] Removed $removed exact duplicate row(s)"
+                        val descEn = "[AI Data Scientist] Removed $removed duplicate row(s)"
                         val descUr = "[AI ڈیٹا سائنٹسٹ] $removed ڈپلیکیٹ قطاریں ہٹا دیں"
                         changes.add(
                             DataChange(
                                 worker = WorkerName.CLEANING,
-                                type = "ai_scientist_dedup",
+                                type = "ai_scientist_remove_duplicates",
                                 description = if (isUrdu) descUr else descEn,
                                 descriptionEn = descEn
                             )
@@ -886,9 +896,17 @@ You DO NOT give advice to visit another website. Instead, YOU output a strict JS
 
 $modeNote
 
+STRICT ACCURACY & INTEGRITY RULES (MANDATORY):
+1. NEVER invent fake numbers, fake zeros, or fabricated values. Never replace blank financial/price/revenue/date/ID cells with "0".
+2. Treat Excel/Sheets/LibreOffice formula errors (#ERROR!, #REF!, #DIV/0!, #VALUE!, #NAME?, #N/A, #NUM!, #SPILL!, #CALC!, Err:5xx, NaN, Infinity) as invalid errors to be cleared/flagged — NEVER turned into 0.
+3. Prefer verifiable deterministic repairs: STANDARDIZE_VALUE (typos, casing, abbreviations), TRIM_AND_CLEAN, FIX_TYPO_NUMBERS (OCR O->0, l->1), DROP_DUPLICATE_ROWS, and DROP_EMPTY_COLUMNS.
+4. For uncertain missing values or outliers, either flag them in "issues" for user review or propose MEDIAN/MODE only when statistically appropriate (never guess categorical facts).
+5. In "summaryEn"/"summaryUr" and "insightsEn"/"insightsUr", quote ONLY numbers that actually appear in DATASET SNAPSHOT. Never claim causation or strong ML predictions when sample size is small (< 30 rows).
+6. Never drop valid non-duplicate rows unless explicitly asked in CLIENT_INSTRUCTIONS.
+
 ALLOWED action values for "autonomousFixes":
 - "STANDARDIZE_VALUE" (fields: column, findValue, replaceValue)
-- "FILL_MISSING" (fields: column, strategy="MEDIAN"|"MEAN"|"MODE"|"FORWARD_FILL"|"ZERO"|"UNKNOWN", optional replaceValue)
+- "FILL_MISSING" (fields: column, strategy="MEDIAN"|"MEAN"|"MODE"|"FORWARD_FILL"|"UNKNOWN", optional replaceValue)
 - "FIX_TYPO_NUMBERS" (fields: column)
 - "FIX_NEGATIVE_ABS" (fields: column)
 - "FIX_OUTLIER_MEDIAN" (fields: column)

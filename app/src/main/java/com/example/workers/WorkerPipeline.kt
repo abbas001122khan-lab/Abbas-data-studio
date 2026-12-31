@@ -94,14 +94,23 @@ object WorkerPipeline {
             result.prediction?.let { prediction = it }
 
             val stepSummary = result.changes.firstOrNull()?.description ?: "Completed"
+            val rowsBeforeStep = frameBeforeStep.rowCount
+            val rowsAfterWorker = currentFrame.rowCount
+            val baseChangesCount = result.changes.size
+            val baseWarningsCount = result.warnings.size
             result.logs.forEach { logStamp(it) }
 
             var qaResult: StepQaResult? = null
+            var qaFixCount = 0
             if (onVerifyStep != null && !isCancelled()) {
                 progressState[idx] = progressState[idx].copy(
                     state = WorkerExecState.VERIFYING,
                     summary = stepSummary,
-                    qaStatus = "AI checking & auto-fixing edited file..."
+                    qaStatus = "AI checking & auto-fixing edited file...",
+                    changesCount = baseChangesCount,
+                    rowsBefore = rowsBeforeStep,
+                    rowsAfter = rowsAfterWorker,
+                    warningsCount = baseWarningsCount
                 )
                 onProgress(
                     (completedCount + 0.55f) / activeCount,
@@ -112,6 +121,7 @@ object WorkerPipeline {
                 currentFrame = outcome.updatedFrame
                 stepFrames[worker] = currentFrame.deepCopy()
                 if (outcome.fixChanges.isNotEmpty()) {
+                    qaFixCount = outcome.fixChanges.size
                     allChanges.addAll(outcome.fixChanges)
                     outcome.fixChanges.forEach { ch ->
                         logStamp("AI Auto-Fixed [${worker.labelEn}]: ${ch.descriptionEn}")
@@ -131,7 +141,11 @@ object WorkerPipeline {
                 qaApproved = qaResult?.approved,
                 qaScore = qaResult?.score,
                 qaCheckedBy = qaResult?.checkedBy.orEmpty(),
-                qaFixesApplied = qaResult?.fixesApplied.orEmpty()
+                qaFixesApplied = qaResult?.fixesApplied.orEmpty(),
+                changesCount = baseChangesCount + qaFixCount,
+                rowsBefore = rowsBeforeStep,
+                rowsAfter = currentFrame.rowCount,
+                warningsCount = baseWarningsCount
             )
             onProgress(completedCount.toFloat() / activeCount, progressState.toList(), logStamp("${worker.labelEn}: $stepSummary"))
         }
@@ -178,22 +192,72 @@ object WorkerPipeline {
                 )
             }
         }
-        if (fixKey == "fix_nan") {
+        if (fixKey == "fix_nan" || fixKey == "clear_formula_errors") {
             var fixed = 0
             for (r in rows) {
                 for (c in r.indices) {
-                    if (r[c].equals("NaN", true) || r[c].equals("Infinity", true) || r[c].equals("-Infinity", true)) {
-                        r[c] = "0"
+                    if (ProblemFixer.isFormulaErrorToken(r[c])) {
+                        r[c] = ""
                         fixed++
                     }
                 }
             }
             return frame.copy(rows = rows.map { it.toList() }) to DataChange(
                 worker = WorkerName.CHECK,
-                type = "fix_nan",
-                description = "Replaced $fixed NaN/Infinity values with 0",
-                descriptionEn = "Replaced $fixed NaN/Infinity values with 0"
+                type = "clear_formula_errors",
+                description = "Cleared $fixed Excel error/NaN token(s) to blank (no fake 0 added)",
+                descriptionEn = "Cleared $fixed Excel error/NaN token(s) to blank (no fake 0 added)"
             )
+        }
+        if (fixKey.startsWith("fill_median:")) {
+            val colName = fixKey.removePrefix("fill_median:")
+            val cIdx = frame.columns.indexOf(colName)
+            if (cIdx >= 0) {
+                val median = ProblemFixer.computeColumnMedian(frame, cIdx)
+                if (median != null) {
+                    val fillStr = if (median == Math.rint(median)) median.toLong().toString()
+                    else String.format(Locale.ROOT, "%.2f", median)
+                    var filled = 0
+                    for (r in rows) {
+                        if (r.getOrNull(cIdx).orEmpty().isBlank()) {
+                            r[cIdx] = fillStr
+                            filled++
+                        }
+                    }
+                    if (filled > 0) {
+                        return frame.copy(rows = rows.map { it.toList() }) to DataChange(
+                            worker = WorkerName.CLEANING,
+                            type = "user_fill_median",
+                            description = "Filled $filled blank cell(s) in '$colName' with Median ($fillStr)",
+                            descriptionEn = "Filled $filled blank cell(s) in '$colName' with Median ($fillStr)"
+                        )
+                    }
+                }
+            }
+        }
+        if (fixKey.startsWith("fill_mode:")) {
+            val colName = fixKey.removePrefix("fill_mode:")
+            val cIdx = frame.columns.indexOf(colName)
+            if (cIdx >= 0) {
+                val mode = ProblemFixer.computeColumnMode(frame, cIdx)
+                if (mode != null) {
+                    var filled = 0
+                    for (r in rows) {
+                        if (r.getOrNull(cIdx).orEmpty().isBlank()) {
+                            r[cIdx] = mode
+                            filled++
+                        }
+                    }
+                    if (filled > 0) {
+                        return frame.copy(rows = rows.map { it.toList() }) to DataChange(
+                            worker = WorkerName.CLEANING,
+                            type = "user_fill_mode",
+                            description = "Filled $filled blank cell(s) in '$colName' with Mode ('$mode')",
+                            descriptionEn = "Filled $filled blank cell(s) in '$colName' with Mode ('$mode')"
+                        )
+                    }
+                }
+            }
         }
         return frame to null
     }

@@ -1,6 +1,10 @@
 package com.example.ui.screens
 
+import android.net.Uri
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -29,6 +33,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.AlertDialog
@@ -61,6 +66,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.ai.DashboardMatchUiState
 import com.example.ai.DataScientistReport
 import com.example.model.DataChange
 import com.example.model.DataFrame
@@ -96,11 +102,18 @@ fun ReviewScreen(
     onReplaceValue: (String, String, String) -> Unit,
     onSelectPalette: (String) -> Unit,
     onSelectDashboardTemplate: (String) -> Unit,
+    dashboardMatchState: DashboardMatchUiState = DashboardMatchUiState.Idle,
+    onUploadTemplateImage: (Uri) -> Unit = {},
     onRegenerateNarrative: () -> Unit,
     onFinalizeExport: () -> Unit
 ) {
     val strings = StudioTheme.strings
     val isUrdu = strings.language.code == "ur"
+    val templatePhotoPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) onUploadTemplateImage(uri)
+    }
     BackHandler(onBack = onBack)
 
     var tabIndex by remember { mutableIntStateOf(0) }
@@ -475,8 +488,18 @@ fun ReviewScreen(
                                     ) {
                                         Text("• ${w.message}", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
                                         if (w.fixable) {
-                                            TextButton(onClick = { onFixWarning(w) }) {
-                                                Text(strings.fixNow, fontWeight = FontWeight.Bold)
+                                            val fixLabel = when {
+                                                w.fixKey.startsWith("fill_median:") -> if (isUrdu) "Median بھریں" else "Fill Median"
+                                                w.fixKey.startsWith("fill_mode:") -> if (isUrdu) "Mode بھریں" else "Fill Mode"
+                                                w.fixKey == "clear_formula_errors" || w.fixKey == "fix_nan" -> if (isUrdu) "ایررز صاف" else "Clear Errors"
+                                                w.fixKey.startsWith("abs_neg:") -> if (isUrdu) "مثبت کریں" else "Make Positive"
+                                                else -> strings.fixNow
+                                            }
+                                            TextButton(
+                                                onClick = { onFixWarning(w) },
+                                                modifier = Modifier.testTag("warning_fix_${w.fixKey.substringBefore(':')}")
+                                            ) {
+                                                Text(fixLabel, fontWeight = FontWeight.Bold)
                                             }
                                         }
                                     }
@@ -543,6 +566,112 @@ fun ReviewScreen(
                 }
 
                 1 -> {
+                    item {
+                        StudioCard(
+                            borderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.40f)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Icon(
+                                    Icons.Outlined.Image,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        if (isUrdu) "ڈیش بورڈ ٹیمپلیٹ تصویر اپلوڈ کریں" else "Upload Dashboard Template Image",
+                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
+                                    )
+                                    Text(
+                                        if (isUrdu) {
+                                            "تصویر کا لے آؤٹ کوڈ میں بدل کر صرف آپ کے اصل ڈیٹا سے بھر دیا جاتا ہے"
+                                        } else {
+                                            "Converts your reference layout into code filled with real analyzed data only (AI fallback if unmatched)."
+                                        },
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                            Spacer(Modifier.height(10.dp))
+                            val isMatching = dashboardMatchState is DashboardMatchUiState.Matching
+                            OutlinedButton(
+                                onClick = {
+                                    templatePhotoPicker.launch(
+                                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                    )
+                                },
+                                enabled = !isMatching,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp)
+                                    .testTag("upload_dashboard_template_button")
+                            ) {
+                                if (isMatching) {
+                                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(
+                                        if (isUrdu) dashboardMatchState.messageUr else dashboardMatchState.messageEn,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                } else {
+                                    Icon(Icons.Outlined.Image, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(if (isUrdu) "تصویر منتخب کریں (PNG / JPG)" else "Pick Template Image (PNG / JPG)")
+                                }
+                            }
+                            when (dashboardMatchState) {
+                                is DashboardMatchUiState.Matched -> {
+                                    val r = dashboardMatchState.result
+                                    Spacer(Modifier.height(8.dp))
+                                    Surface(
+                                        shape = RoundedCornerShape(10.dp),
+                                        color = StudioTheme.colors.successContainer.copy(alpha = 0.7f),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                            Text(
+                                                text = if (r.usedAi) {
+                                                    if (isUrdu) "Gemini AI لے آؤٹ میچ • ${r.confidence}%" else "Gemini AI Layout Match • ${r.confidence}%"
+                                                } else {
+                                                    if (isUrdu) "مقامی لے آؤٹ میچ • ${r.confidence}%" else "Local Layout Match • ${r.confidence}%"
+                                                },
+                                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                                color = StudioTheme.colors.success
+                                            )
+                                            Text(
+                                                text = if (isUrdu) r.summaryUr else r.summaryEn,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurface
+                                            )
+                                            if (r.aiFallbackNote.isNotBlank()) {
+                                                Text(
+                                                    text = r.aiFallbackNote,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                                is DashboardMatchUiState.Error -> {
+                                    Spacer(Modifier.height(8.dp))
+                                    Text(
+                                        text = if (isUrdu) dashboardMatchState.messageUr else dashboardMatchState.messageEn,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.error
+                                    )
+                                }
+                                else -> Unit
+                            }
+                        }
+                    }
+
                     item {
                         DashboardTemplatePicker(
                             selectedTemplateName = project.dashboardTemplateName,

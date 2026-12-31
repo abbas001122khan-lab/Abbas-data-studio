@@ -143,7 +143,7 @@ fun CustomizationScreen(
                         amt < 20.0 -> Triple("basic", "Basic Clean Only (saves ML & Dashboard)", "صرف صفائی (ML اور ڈیش بورڈ بند رکھیں)")
                         amt < 45.0 -> Triple("standard", "Standard Excel + Stats + Charts", "اسٹینڈرڈ ایکسل + شماریات + چارٹس")
                         amt < 80.0 -> Triple("power_bi", "Power BI Dashboard + Forecast", "پاور بی آئی ڈیش بورڈ + پیشگوئی")
-                        else -> Triple("premium", "Full Suite + 10-Model ML Lab", "مکمل پیکج + 10 ML ماڈلز")
+                        else -> Triple("premium", "Full Suite (All 7 Steps)", "مکمل پیکج (تمام 7 مراحل)")
                     }
                     Surface(
                         shape = RoundedCornerShape(12.dp),
@@ -281,10 +281,18 @@ fun CustomizationScreen(
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         WorkerName.entries.forEach { w ->
+                            val isRequired = w == WorkerName.STATISTICS
+                            val baseLabel = if (isUrdu) w.labelUr else w.labelEn.removeSuffix(" Worker")
                             FilterChip(
-                                selected = w in project.selectedWorkers,
+                                selected = isRequired || w in project.selectedWorkers,
                                 onClick = { onToggleWorker(w) },
-                                label = { Text(if (isUrdu) w.labelUr else w.labelEn.removeSuffix(" Worker")) }
+                                label = {
+                                    Text(
+                                        if (isRequired) {
+                                            if (isUrdu) "$baseLabel (لازمی)" else "$baseLabel (Required)"
+                                        } else baseLabel
+                                    )
+                                }
                             )
                         }
                     }
@@ -316,8 +324,8 @@ fun CustomizationScreen(
                         onCheckedChange = onSetIncludeAiAutoFix
                     )
                     AddonSwitchRow(
-                        title = if (isUrdu) "10-ماڈل مشین لرننگ لیب (خودکار بہترین انتخاب)" else "10-Model AutoML Lab (Best Model Recommender)",
-                        subtitle = if (isUrdu) "Linear, Ridge, Lasso, Poly, Tree, RF, KNN, Light/XGB/Cat GBDT + K-Means" else "Linear, Ridge, Lasso, Poly, Tree, RF, KNN, Light/XGB/Cat GBDT + K-Means & Anomalies",
+                        title = if (isUrdu) "اضافی شماریاتی ماڈلنگ لیب (اختیاری — ڈیفالٹ بند)" else "Optional Statistical Lab (OFF by default)",
+                        subtitle = if (isUrdu) "صرف پڑھنے کے لیے — آپ کے اصل ڈیٹا کو کبھی تبدیل نہیں کرتا" else "Read-only exploratory metrics — never modifies your real data or makes unsupported claims",
                         checked = project.includeMlLab,
                         onCheckedChange = onSetIncludeMlLab
                     )

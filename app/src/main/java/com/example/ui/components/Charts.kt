@@ -16,7 +16,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.BarChart
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -72,6 +76,30 @@ fun StudioChartCard(
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
         Spacer(Modifier.height(12.dp))
+
+        if (chart.points.isEmpty()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 20.dp),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    Icons.Outlined.BarChart,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(20.dp)
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = "Not enough numeric points to plot yet.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            return@StudioCard
+        }
 
         when (chart.type) {
             ChartType.LINE -> {
@@ -159,11 +187,11 @@ fun StudioChartCard(
 
             ChartType.BAR -> {
                 val maxVal = max(chart.points.maxOfOrNull { it.y } ?: 1.0, 1.0)
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     chart.points.take(7).forEachIndexed { idx, pt ->
                         val ratio = ((pt.y.coerceAtLeast(0.0) / maxVal).toFloat() * progress.value).coerceIn(0f, 1f)
                         val barColor = colors[idx % colors.size]
-                        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween
@@ -175,25 +203,32 @@ fun StudioChartCard(
                                 )
                                 Text(
                                     ValueParsers.formatCompact(pt.y),
-                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                    style = MaterialTheme.typography.labelMedium.copy(
+                                        fontWeight = FontWeight.Bold,
+                                        fontFeatureSettings = "tnum"
+                                    ),
                                     color = barColor
                                 )
                             }
                             Canvas(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(10.dp)
+                                    .height(11.dp)
                             ) {
                                 drawRoundRect(
-                                    color = gridColor.copy(alpha = 0.3f),
-                                    cornerRadius = CornerRadius(6f, 6f),
+                                    color = gridColor.copy(alpha = 0.25f),
+                                    cornerRadius = CornerRadius(8f, 8f),
                                     size = size
                                 )
-                                drawRoundRect(
-                                    color = barColor,
-                                    cornerRadius = CornerRadius(6f, 6f),
-                                    size = Size(size.width * ratio, size.height)
-                                )
+                                if (ratio > 0f) {
+                                    drawRoundRect(
+                                        brush = Brush.horizontalGradient(
+                                            colors = listOf(barColor, barColor.copy(alpha = 0.72f))
+                                        ),
+                                        cornerRadius = CornerRadius(8f, 8f),
+                                        size = Size(size.width * ratio, size.height)
+                                    )
+                                }
                             }
                         }
                     }
@@ -207,25 +242,45 @@ fun StudioChartCard(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
-                    Canvas(modifier = Modifier.size(132.dp)) {
-                        var startAngle = -90f
-                        chart.points.forEachIndexed { idx, pt ->
-                            val sweep = ((pt.y.coerceAtLeast(0.0) / total) * 360f * progress.value).toFloat()
-                            drawArc(
-                                color = colors[idx % colors.size],
-                                startAngle = startAngle,
-                                sweepAngle = sweep,
-                                useCenter = false,
-                                style = Stroke(width = 30f, cap = StrokeCap.Butt),
-                                topLeft = Offset(15f, 15f),
-                                size = Size(size.width - 30f, size.height - 30f)
+                    Box(
+                        modifier = Modifier.size(136.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Canvas(modifier = Modifier.size(136.dp)) {
+                            var startAngle = -90f
+                            chart.points.forEachIndexed { idx, pt ->
+                                val sweep = ((pt.y.coerceAtLeast(0.0) / total) * 360f * progress.value).toFloat()
+                                drawArc(
+                                    color = colors[idx % colors.size],
+                                    startAngle = startAngle,
+                                    sweepAngle = sweep,
+                                    useCenter = false,
+                                    style = Stroke(width = 28f, cap = StrokeCap.Butt),
+                                    topLeft = Offset(14f, 14f),
+                                    size = Size(size.width - 28f, size.height - 28f)
+                                )
+                                startAngle += sweep
+                            }
+                        }
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text(
+                                text = "TOTAL",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
-                            startAngle += sweep
+                            Text(
+                                text = ValueParsers.formatCompact(total),
+                                style = MaterialTheme.typography.labelLarge.copy(
+                                    fontWeight = FontWeight.ExtraBold,
+                                    fontFeatureSettings = "tnum"
+                                ),
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
                         }
                     }
                     Column(
                         modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                        verticalArrangement = Arrangement.spacedBy(7.dp)
                     ) {
                         chart.points.take(6).forEachIndexed { idx, pt ->
                             val pct = (pt.y.coerceAtLeast(0.0) / total) * 100.0
@@ -241,7 +296,7 @@ fun StudioChartCard(
                                 )
                                 Text(
                                     "${pt.label.take(14)} (${String.format("%.0f%%", pct)})",
-                                    style = MaterialTheme.typography.labelSmall,
+                                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
                             }
@@ -292,9 +347,15 @@ fun ForecastChartCard(
     palette: ChartPaletteChoice,
     modifier: Modifier = Modifier
 ) {
-    val gridColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)
+    val progress = remember(forecast.valueColumn, forecast.series.size) { Animatable(0f) }
+    LaunchedEffect(forecast.valueColumn, forecast.series.size) {
+        progress.animateTo(1f, animationSpec = tween(durationMillis = 550, easing = FastOutSlowInEasing))
+    }
+
+    val gridColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)
     val actualColor = palette.colors[0]
-    val predColor = palette.colors.getOrElse(1) { Color(0xFF10B981) }
+    val predColor = palette.colors.getOrElse(1) { MaterialTheme.colorScheme.secondary }
+    val surfaceColor = MaterialTheme.colorScheme.surface
 
     StudioCard(modifier = modifier) {
         Row(
@@ -302,21 +363,38 @@ fun ForecastChartCard(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Column {
+            Column(modifier = Modifier.weight(1f)) {
                 Text("Forecast: ${ValueParsers.toTitleCase(forecast.valueColumn.replace('_', ' '))}", style = MaterialTheme.typography.titleMedium)
                 Text("Linear Regression + Moving Avg", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Text(
                 "${forecast.confidence.label} (R²=${String.format("%.2f", forecast.rSquared)})",
-                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontWeight = FontWeight.Bold,
+                    fontFeatureSettings = "tnum"
+                ),
                 color = predColor
             )
         }
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(8.dp))
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(actualColor))
+                Text("Actual", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(predColor))
+                Text("Forecast", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        Spacer(Modifier.height(10.dp))
         Canvas(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(170.dp)
+                .height(175.dp)
         ) {
             val series = forecast.series
             if (series.size < 2) return@Canvas
@@ -328,10 +406,11 @@ fun ForecastChartCard(
             val w = size.width - pad * 2
             val h = size.height - pad * 2
             val stepX = w / (series.size - 1)
+            val dash = PathEffect.dashPathEffect(floatArrayOf(10f, 8f))
 
             for (g in 0..3) {
                 val gy = pad + h * g / 3f
-                drawLine(gridColor, Offset(pad, gy), Offset(size.width - pad, gy), 1f)
+                drawLine(gridColor, Offset(pad, gy), Offset(size.width - pad, gy), 1f, pathEffect = dash)
             }
 
             // Predicted dashed trend line
@@ -339,7 +418,8 @@ fun ForecastChartCard(
             series.forEachIndexed { idx, pt ->
                 val v = pt.predicted ?: return@forEachIndexed
                 val x = pad + idx * stepX
-                val y = pad + h - (((v - minY) / range).toFloat() * h)
+                val norm = ((v - minY) / range).toFloat() * progress.value
+                val y = pad + h - (norm * h)
                 if (idx == 0) predPath.moveTo(x, y) else predPath.lineTo(x, y)
             }
             drawPath(
@@ -351,21 +431,31 @@ fun ForecastChartCard(
             // Actual solid line
             val actPath = Path()
             var started = false
+            val actPts = mutableListOf<Offset>()
             series.forEachIndexed { idx, pt ->
                 val v = pt.actual ?: return@forEachIndexed
                 val x = pad + idx * stepX
-                val y = pad + h - (((v - minY) / range).toFloat() * h)
+                val norm = ((v - minY) / range).toFloat() * progress.value
+                val y = pad + h - (norm * h)
+                val off = Offset(x, y)
                 if (!started) { actPath.moveTo(x, y); started = true } else actPath.lineTo(x, y)
-                drawCircle(actualColor, radius = 5f, center = Offset(x, y))
+                actPts.add(off)
             }
             drawPath(actPath, color = actualColor, style = Stroke(width = 4.5f, cap = StrokeCap.Round))
+            actPts.forEach { off ->
+                drawCircle(surfaceColor, radius = 6.5f, center = off)
+                drawCircle(actualColor, radius = 4.2f, center = off)
+            }
         }
         Spacer(Modifier.height(10.dp))
         FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             forecast.forecasts.forEach { (label, value) ->
                 Text(
                     "$label: ${ValueParsers.formatCompact(value)}",
-                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        fontWeight = FontWeight.SemiBold,
+                        fontFeatureSettings = "tnum"
+                    ),
                     color = predColor
                 )
             }
@@ -379,7 +469,7 @@ fun EarningsTrendChart(
     modifier: Modifier = Modifier
 ) {
     val lineColor = MaterialTheme.colorScheme.primary
-    val gridColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)
+    val gridColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)
     val surfaceColor = MaterialTheme.colorScheme.surface
 
     StudioCard(modifier = modifier) {
@@ -391,7 +481,7 @@ fun EarningsTrendChart(
         Canvas(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(165.dp)
+                .height(170.dp)
         ) {
             if (points.size < 2) return@Canvas
             val maxY = max(points.maxOf { it.second }, 10.0)
@@ -399,10 +489,11 @@ fun EarningsTrendChart(
             val w = size.width - pad * 2
             val h = size.height - pad * 2
             val stepX = w / (points.size - 1)
+            val dash = PathEffect.dashPathEffect(floatArrayOf(10f, 8f))
 
             for (g in 0..3) {
                 val gy = pad + h * g / 3f
-                drawLine(gridColor, Offset(pad, gy), Offset(size.width - pad, gy), 1f)
+                drawLine(gridColor, Offset(pad, gy), Offset(size.width - pad, gy), 1f, pathEffect = dash)
             }
             val path = Path()
             val area = Path()
@@ -415,8 +506,10 @@ fun EarningsTrendChart(
                     area.moveTo(off.x, pad + h)
                     area.lineTo(off.x, off.y)
                 } else {
-                    path.lineTo(off.x, off.y)
-                    area.lineTo(off.x, off.y)
+                    val prev = coords[idx - 1]
+                    val midX = (prev.x + off.x) / 2f
+                    path.cubicTo(midX, prev.y, midX, off.y, off.x, off.y)
+                    area.cubicTo(midX, prev.y, midX, off.y, off.x, off.y)
                 }
             }
             area.lineTo(coords.last().x, pad + h)
@@ -426,9 +519,16 @@ fun EarningsTrendChart(
                 brush = Brush.verticalGradient(listOf(lineColor.copy(alpha = 0.28f), Color.Transparent))
             )
             drawPath(path, lineColor, style = Stroke(width = 5f, cap = StrokeCap.Round))
-            coords.forEach { off ->
-                drawCircle(surfaceColor, radius = 7f, center = off)
-                drawCircle(lineColor, radius = 4.5f, center = off)
+            val peakIdx = points.indices.maxByOrNull { points[it].second } ?: 0
+            coords.forEachIndexed { idx, off ->
+                if (idx == peakIdx) {
+                    drawCircle(lineColor.copy(alpha = 0.20f), radius = 14f, center = off)
+                    drawCircle(surfaceColor, radius = 8f, center = off)
+                    drawCircle(lineColor, radius = 5f, center = off)
+                } else {
+                    drawCircle(surfaceColor, radius = 6.5f, center = off)
+                    drawCircle(lineColor, radius = 4f, center = off)
+                }
             }
         }
         Spacer(Modifier.height(8.dp))

@@ -3,6 +3,8 @@ package com.example.ui.screens
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -13,6 +15,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -23,15 +26,22 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.outlined.Assessment
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.Dashboard
+import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Save
 import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material.icons.outlined.TableChart
 import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material.icons.outlined.VerifiedUser
+import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -84,7 +94,8 @@ fun ExportScreen(
     onShareFile: (ExportedFileInfo) -> Unit,
     onDownloadOriginal: () -> Unit,
     onShareDeliveryMessage: () -> Unit,
-    onStartRevision: () -> Unit
+    onStartRevision: () -> Unit,
+    accuracyReport: com.example.workers.AccuracyAuditReport? = null
 ) {
     val strings = StudioTheme.strings
     val isUrdu = strings.language.code == "ur"
@@ -92,6 +103,10 @@ fun ExportScreen(
     BackHandler(onBack = onBack)
 
     var pendingSavePath by remember { mutableStateOf<String?>(null) }
+    var draftConfig by remember { mutableStateOf(exportConfig) }
+    LaunchedEffect(exportConfig) {
+        draftConfig = exportConfig
+    }
     val saveDocLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("*/*")
     ) { uri ->
@@ -104,10 +119,13 @@ fun ExportScreen(
 
     if (showSetupDialog) {
         ExportSetupDialog(
-            initialConfig = exportConfig,
+            initialConfig = draftConfig,
             isUrdu = isUrdu,
             onDismiss = onDismissSetup,
-            onConfirm = onConfirmExport
+            onConfirm = { updated ->
+                draftConfig = updated
+                onConfirmExport(updated)
+            }
         )
     }
 
@@ -211,6 +229,304 @@ fun ExportScreen(
                 }
             }
 
+            // Part 8: Accuracy Verification Gate Card (blocks Final status if any check fails)
+            if (accuracyReport != null) {
+                item {
+                    val passed = accuracyReport.isFinalVerified
+                    val accent = if (passed) StudioTheme.colors.success else MaterialTheme.colorScheme.error
+                    val bgTint = if (passed) StudioTheme.colors.successContainer.copy(alpha = 0.35f)
+                        else MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.35f)
+                    StudioCard(
+                        modifier = Modifier.testTag("accuracy_audit_card"),
+                        containerColor = bgTint,
+                        borderColor = accent.copy(alpha = 0.5f)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Icon(
+                                imageVector = if (passed) Icons.Outlined.VerifiedUser else Icons.Outlined.WarningAmber,
+                                contentDescription = null,
+                                tint = accent,
+                                modifier = Modifier.size(24.dp)
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = if (passed) {
+                                        if (isUrdu) "درستگی کی تصدیق ہوگئی — فائنل" else "Accuracy Verified — Final"
+                                    } else {
+                                        if (isUrdu) "فائنل بلاک — تصدیق میں مسئلہ" else "Not Final — Check Failed"
+                                    },
+                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                    color = accent
+                                )
+                                Text(
+                                    text = if (isUrdu) {
+                                        "قطاریں: ${accuracyReport.sourceRows} → ${accuracyReport.resultRows} (${accuracyReport.removedRows} حذف، ${accuracyReport.accountedRemovedRows} درج)"
+                                    } else {
+                                        "Rows: ${accuracyReport.sourceRows} → ${accuracyReport.resultRows} (${accuracyReport.removedRows} removed, ${accuracyReport.accountedRemovedRows} logged)"
+                                    },
+                                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            accuracyReport.checks.forEach { chk ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.Top,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Text(
+                                        text = if (chk.passed) "✓" else "✗",
+                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                        color = if (chk.passed) StudioTheme.colors.success else MaterialTheme.colorScheme.error
+                                    )
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = chk.title,
+                                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                        Text(
+                                            text = chk.detail,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Part 6: Direct Final Files Selection Card (3 Core Deliverables + Presets + Formats)
+            item {
+                val activeFormats = draftConfig.formats.ifEmpty { setOf(OutputFormat.PDF, OutputFormat.EXCEL) }
+                val anyCoreSelected = draftConfig.pdfIncludeDataTable || draftConfig.pdfIncludeNarrative || draftConfig.pdfIncludeDashboard
+                val anySectionSelected = anyCoreSelected || draftConfig.pdfIncludeStats || draftConfig.pdfIncludeCharts ||
+                    draftConfig.pdfIncludeForecast || draftConfig.pdfIncludeMl || draftConfig.pdfIncludeChangeLog
+                val csvWithoutData = OutputFormat.CSV in activeFormats && !draftConfig.pdfIncludeDataTable
+
+                StudioCard(
+                    modifier = Modifier.testTag("final_files_selection_card"),
+                    containerColor = MaterialTheme.colorScheme.surface,
+                    borderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            Icons.Outlined.Assessment,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                if (isUrdu) "فائنل فائلیں منتخب کریں" else "Final Files Selection",
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
+                            )
+                            Text(
+                                if (isUrdu) "ٹِک شدہ کام شامل ہوگا، ان ٹِک شدہ شامل نہیں ہوگا۔"
+                                else "Ticked work is included in your export. Unticked work is excluded.",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+
+                    Spacer(Modifier.height(10.dp))
+
+                    // 4 One-Tap Presets
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        FilterChip(
+                            selected = draftConfig.isAllThreeCore,
+                            onClick = { draftConfig = ExportConfig.presetAllThree(draftConfig) },
+                            label = { Text(if (isUrdu) "تینوں شامل" else "All 3") },
+                            modifier = Modifier.testTag("quick_preset_all3")
+                        )
+                        FilterChip(
+                            selected = draftConfig.isDataOnlyPdf,
+                            onClick = { draftConfig = ExportConfig.presetDataOnly(draftConfig) },
+                            label = { Text(if (isUrdu) "صرف ڈیٹا" else "Only Data") },
+                            modifier = Modifier.testTag("quick_preset_data_only")
+                        )
+                        FilterChip(
+                            selected = draftConfig.isDashboardOnly,
+                            onClick = { draftConfig = ExportConfig.presetDashboardOnly(draftConfig) },
+                            label = { Text(if (isUrdu) "صرف ڈیش بورڈ" else "Only Dashboard") },
+                            modifier = Modifier.testTag("quick_preset_dashboard_only")
+                        )
+                        FilterChip(
+                            selected = draftConfig.isSummaryOnly,
+                            onClick = { draftConfig = ExportConfig.presetSummaryOnly(draftConfig) },
+                            label = { Text(if (isUrdu) "صرف سمری" else "Only Summary") },
+                            modifier = Modifier.testTag("quick_preset_summary_only")
+                        )
+                    }
+
+                    Spacer(Modifier.height(8.dp))
+
+                    // 3 Core Deliverables Checkboxes (min 48dp touch target)
+                    val coreItems = listOf(
+                        Triple(
+                            "final_chk_data",
+                            Icons.Outlined.TableChart,
+                            Triple(
+                                if (isUrdu) "تجزیہ شدہ ڈیٹا" else "Analyzed Data",
+                                if (isUrdu) "${project.rowCount} قطاریں × ${project.colCount} کالم (صاف شدہ)" else "${project.rowCount} rows × ${project.colCount} columns (cleaned)",
+                                draftConfig.pdfIncludeDataTable
+                            )
+                        ) to { checked: Boolean -> draftConfig = draftConfig.copy(pdfIncludeDataTable = checked) },
+                        Triple(
+                            "final_chk_summary",
+                            Icons.Outlined.Description,
+                            Triple(
+                                if (isUrdu) "سمری (از Gemini)" else "Summary (by Gemini)",
+                                if (isUrdu) "اہم نتائج، شماریاتی خلاصہ اور وضاحت" else "Executive narrative & statistical findings",
+                                draftConfig.pdfIncludeNarrative
+                            )
+                        ) to { checked: Boolean ->
+                            draftConfig = draftConfig.copy(
+                                pdfIncludeNarrative = checked,
+                                pdfIncludeStats = if (checked) true else draftConfig.pdfIncludeStats
+                            )
+                        },
+                        Triple(
+                            "final_chk_dashboard",
+                            Icons.Outlined.Dashboard,
+                            Triple(
+                                if (isUrdu) "ڈیش بورڈ" else "Dashboard",
+                                if (isUrdu) "KPIs، بصری چارٹس اور لے آؤٹ" else "KPIs, visual charts & matched layout",
+                                draftConfig.pdfIncludeDashboard
+                            )
+                        ) to { checked: Boolean ->
+                            draftConfig = draftConfig.copy(
+                                pdfIncludeDashboard = checked,
+                                pdfIncludeCharts = if (checked) true else draftConfig.pdfIncludeCharts
+                            )
+                        }
+                    )
+
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        coreItems.forEach { (meta, onToggle) ->
+                            val (tag, icon, info) = meta
+                            val (label, sublabel, checked) = info
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = if (checked) {
+                                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)
+                                } else {
+                                    MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
+                                },
+                                border = BorderStroke(
+                                    1.dp,
+                                    if (checked) MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)
+                                    else MaterialTheme.colorScheme.outlineVariant
+                                ),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 52.dp)
+                                    .clickable { onToggle(!checked) }
+                                    .testTag(tag)
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 8.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Checkbox(
+                                        checked = checked,
+                                        onCheckedChange = onToggle
+                                    )
+                                    Icon(
+                                        icon,
+                                        contentDescription = null,
+                                        tint = if (checked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                    Spacer(Modifier.width(10.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            label,
+                                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                        Text(
+                                            sublabel,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    Spacer(Modifier.height(10.dp))
+
+                    Text(
+                        if (isUrdu) "فائل فارمیٹ منتخب کریں" else "Export Format(s)",
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold)
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        OutputFormat.entries.forEach { fmt ->
+                            val selected = fmt in activeFormats
+                            FilterChip(
+                                selected = selected,
+                                onClick = {
+                                    val next = if (selected && activeFormats.size > 1) activeFormats - fmt else activeFormats + fmt
+                                    draftConfig = draftConfig.copy(formats = next)
+                                },
+                                label = { Text(fmt.displayName) },
+                                modifier = Modifier.testTag("final_fmt_${fmt.name.lowercase()}")
+                            )
+                        }
+                    }
+
+                    if (csvWithoutData) {
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            if (isUrdu) "نوٹ: CSV صرف ڈیٹا ٹیبل کی قطاریں محفوظ کرتا ہے۔ صرف ڈیش بورڈ یا سمری کے لیے PDF، Excel یا Word منتخب کریں۔"
+                            else "Note: CSV always exports data rows. Pick PDF, Excel, or Word for Dashboard-only or Summary-only files.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.tertiary
+                        )
+                    }
+
+                    Spacer(Modifier.height(12.dp))
+                    PrimaryActionButton(
+                        text = if (isUrdu) "منتخب فائلیں تیار کریں" else "Generate Selected Files",
+                        enabled = !isBusy,
+                        onClick = {
+                            val safeConfig = draftConfig.copy(
+                                formats = activeFormats,
+                                pdfIncludeDataTable = if (!anySectionSelected) true else draftConfig.pdfIncludeDataTable
+                            )
+                            draftConfig = safeConfig
+                            onConfirmExport(safeConfig)
+                        },
+                        testTag = "final_files_generate_button"
+                    )
+                }
+            }
+
             if (isBusy) {
                 item {
                     StudioCard {
@@ -230,18 +546,12 @@ fun ExportScreen(
 
             if (exportedFiles.isEmpty() && !isBusy) {
                 item {
-                    StudioCard {
+                    StudioCard(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)) {
                         Text(
-                            if (isUrdu) "ایکسپورٹ شروع کرنے کے لیے اوپر سے موڈ (ایک یا الگ الگ) اور فارمیٹ منتخب کر کے Generate دبائیں۔"
-                            else "Choose Combined or Separate files, pick your formats & custom title, then tap Generate Files.",
-                            style = MaterialTheme.typography.bodyMedium,
+                            if (isUrdu) "اوپر سے مطلوبہ فائلیں (ڈیٹا / سمری / ڈیش بورڈ) اور فارمیٹ منتخب کر کے Generate دبائیں۔"
+                            else "Tick the files you need above, choose PDF, Excel, Word, or CSV, then tap Generate Selected Files.",
+                            style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Spacer(Modifier.height(10.dp))
-                        PrimaryActionButton(
-                            text = if (isUrdu) "ایکسپورٹ آپشنز کھولیں" else "Choose Export Options",
-                            onClick = onOpenSetup,
-                            testTag = "export_empty_open_setup"
                         )
                     }
                 }
@@ -470,8 +780,31 @@ private fun ExportSetupDialog(
         pdfChangeLog = initialConfig.pdfIncludeChangeLog
     }
 
-    val pdfSelected = OutputFormat.PDF in formats
+    val docFormatSelected = OutputFormat.PDF in formats || OutputFormat.EXCEL in formats || OutputFormat.WORD in formats
     val anyPdfSectionTicked = pdfDashboard || pdfNarrative || pdfStats || pdfCharts || pdfForecast || pdfMl || pdfDataTable || pdfChangeLog
+
+    val applyPreset: (ExportConfig) -> Unit = { p ->
+        pdfDashboard = p.pdfIncludeDashboard
+        pdfNarrative = p.pdfIncludeNarrative
+        pdfStats = p.pdfIncludeStats
+        pdfCharts = p.pdfIncludeCharts
+        pdfForecast = p.pdfIncludeForecast
+        pdfMl = p.pdfIncludeMl
+        pdfDataTable = p.pdfIncludeDataTable
+        pdfChangeLog = p.pdfIncludeChangeLog
+    }
+    val currentSnapshot = ExportConfig(
+        mode = mode,
+        formats = formats,
+        pdfIncludeDashboard = pdfDashboard,
+        pdfIncludeNarrative = pdfNarrative,
+        pdfIncludeStats = pdfStats,
+        pdfIncludeCharts = pdfCharts,
+        pdfIncludeForecast = pdfForecast,
+        pdfIncludeMl = pdfMl,
+        pdfIncludeDataTable = pdfDataTable,
+        pdfIncludeChangeLog = pdfChangeLog
+    )
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -531,11 +864,11 @@ private fun ExportSetupDialog(
                     }
                 }
 
-                if (pdfSelected) {
+                if (docFormatSelected) {
                     Surface(
                         shape = RoundedCornerShape(12.dp),
                         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
-                        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(
@@ -543,12 +876,12 @@ private fun ExportSetupDialog(
                             verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             Text(
-                                if (isUrdu) "PDF میں کیا شامل کریں؟ (ٹِک کریں)" else "PDF Content Checkboxes",
+                                if (isUrdu) "شامل مواد (PDF، Excel اور Word)" else "Included Content (PDF, Excel & Word)",
                                 style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
                             )
                             Text(
-                                if (isUrdu) "صرف ڈیٹا کے لیے 'Data Only' دبائیں - ڈیش بورڈ اور چارٹس ہٹ جائیں گے۔"
-                                else "Tap 'Data Only' for clean rows without dashboard or charts.",
+                                if (isUrdu) "صرف ڈیٹا، صرف ڈیش بورڈ، صرف سمری، یا تینوں ایک ساتھ منتخب کریں۔"
+                                else "Pick Data Only, Dashboard Only, Summary Only, or All 3 together.",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -557,19 +890,28 @@ private fun ExportSetupDialog(
                                 verticalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
                                 FilterChip(
-                                    selected = pdfDataTable && !pdfDashboard && !pdfNarrative && !pdfStats && !pdfCharts && !pdfForecast && !pdfMl && !pdfChangeLog,
-                                    onClick = {
-                                        pdfDashboard = false
-                                        pdfNarrative = false
-                                        pdfStats = false
-                                        pdfCharts = false
-                                        pdfForecast = false
-                                        pdfMl = false
-                                        pdfDataTable = true
-                                        pdfChangeLog = false
-                                    },
+                                    selected = currentSnapshot.isAllThreeCore,
+                                    onClick = { applyPreset(ExportConfig.presetAllThree(currentSnapshot)) },
+                                    label = { Text(if (isUrdu) "تینوں شامل" else "All 3 / Full") },
+                                    modifier = Modifier.testTag("pdf_preset_full")
+                                )
+                                FilterChip(
+                                    selected = currentSnapshot.isDataOnlyPdf,
+                                    onClick = { applyPreset(ExportConfig.presetDataOnly(currentSnapshot)) },
                                     label = { Text(if (isUrdu) "صرف ڈیٹا" else "Data Only") },
                                     modifier = Modifier.testTag("pdf_preset_data_only")
+                                )
+                                FilterChip(
+                                    selected = currentSnapshot.isDashboardOnly,
+                                    onClick = { applyPreset(ExportConfig.presetDashboardOnly(currentSnapshot)) },
+                                    label = { Text(if (isUrdu) "صرف ڈیش بورڈ" else "Only Dashboard") },
+                                    modifier = Modifier.testTag("pdf_preset_dash_only")
+                                )
+                                FilterChip(
+                                    selected = currentSnapshot.isSummaryOnly,
+                                    onClick = { applyPreset(ExportConfig.presetSummaryOnly(currentSnapshot)) },
+                                    label = { Text(if (isUrdu) "صرف سمری" else "Only Summary") },
+                                    modifier = Modifier.testTag("pdf_preset_summary_only")
                                 )
                                 FilterChip(
                                     selected = pdfDashboard && pdfDataTable && !pdfNarrative && !pdfStats && !pdfCharts && !pdfForecast && !pdfMl,
@@ -586,41 +928,28 @@ private fun ExportSetupDialog(
                                     label = { Text(if (isUrdu) "ڈیش بورڈ + ڈیٹا" else "Dash + Data") },
                                     modifier = Modifier.testTag("pdf_preset_dash_data")
                                 )
-                                FilterChip(
-                                    selected = pdfDashboard && pdfNarrative && pdfStats && pdfCharts && pdfForecast && pdfMl && pdfDataTable,
-                                    onClick = {
-                                        pdfDashboard = true
-                                        pdfNarrative = true
-                                        pdfStats = true
-                                        pdfCharts = true
-                                        pdfForecast = true
-                                        pdfMl = true
-                                        pdfDataTable = true
-                                        pdfChangeLog = true
-                                    },
-                                    label = { Text(if (isUrdu) "مکمل رپورٹ" else "Full Report") },
-                                    modifier = Modifier.testTag("pdf_preset_full")
-                                )
                             }
 
                             val pdfToggleItems = listOf(
-                                Triple("pdf_chk_dash", if (isUrdu) "ڈیش بورڈ صفحہ" else "Dashboard Page", pdfDashboard to { v: Boolean -> pdfDashboard = v }),
-                                Triple("pdf_chk_table", if (isUrdu) "مکمل ڈیٹا ٹیبل" else "Data Table", pdfDataTable to { v: Boolean -> pdfDataTable = v }),
+                                Triple("pdf_chk_table", if (isUrdu) "تجزیہ شدہ ڈیٹا ٹیبل" else "Analyzed Data Table", pdfDataTable to { v: Boolean -> pdfDataTable = v }),
+                                Triple("pdf_chk_summary", if (isUrdu) "سمری (از Gemini)" else "Summary (by Gemini)", pdfNarrative to { v: Boolean -> pdfNarrative = v }),
+                                Triple("pdf_chk_dash", if (isUrdu) "ڈیش بورڈ صفحہ / KPIs" else "Dashboard Page / KPIs", pdfDashboard to { v: Boolean -> pdfDashboard = v }),
                                 Triple("pdf_chk_charts", if (isUrdu) "بصری چارٹس" else "Visual Charts", pdfCharts to { v: Boolean -> pdfCharts = v }),
                                 Triple("pdf_chk_stats", if (isUrdu) "شماریاتی خلاصہ" else "Statistical Summary", pdfStats to { v: Boolean -> pdfStats = v }),
-                                Triple("pdf_chk_summary", if (isUrdu) "ایگزیکٹو وضاحت" else "Executive Summary", pdfNarrative to { v: Boolean -> pdfNarrative = v }),
                                 Triple("pdf_chk_forecast", if (isUrdu) "پیشگوئی" else "Trend Forecast", pdfForecast to { v: Boolean -> pdfForecast = v }),
-                                Triple("pdf_chk_ml", if (isUrdu) "مشین لرننگ ماڈلز" else "ML Models & Lab", pdfMl to { v: Boolean -> pdfMl = v }),
+                                Triple("pdf_chk_ml", if (isUrdu) "اختیاری شماریاتی لیب (بند بذریعہ ڈیفالٹ)" else "Optional Statistical Lab (OFF by default)", pdfMl to { v: Boolean -> pdfMl = v }),
                                 Triple("pdf_chk_log", if (isUrdu) "تبدیلیوں کا لاگ" else "Change Audit Log", pdfChangeLog to { v: Boolean -> pdfChangeLog = v })
                             )
                             pdfToggleItems.forEach { (tag, label, statePair) ->
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
+                                        .heightIn(min = 48.dp)
+                                        .clickable { statePair.second(!statePair.first) }
                                         .testTag(tag),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    androidx.compose.material3.Checkbox(
+                                    Checkbox(
                                         checked = statePair.first,
                                         onCheckedChange = statePair.second
                                     )
@@ -717,7 +1046,7 @@ private fun ExportSetupDialog(
         confirmButton = {
             Button(
                 onClick = {
-                    val safeDataTable = if (pdfSelected && !anyPdfSectionTicked) true else pdfDataTable
+                    val safeDataTable = if (docFormatSelected && !anyPdfSectionTicked) true else pdfDataTable
                     onConfirm(
                         ExportConfig(
                             mode = mode,

@@ -360,16 +360,20 @@ object AiService {
         }
         val prompt = """
 You are a senior business intelligence analyst writing an executive, client-ready report summary.
-CRITICAL RULE: NEVER invent or calculate any new numbers. Use ONLY the exact numbers provided below from our verified offline data workers and ML engine.
-Formatting rule: Use only standard ASCII punctuation and plain bullets (-), no fancy arrows or star glyphs.
+STRICT ACCURACY RULES:
+- Calculate NOTHING yourself. NEVER invent, estimate, round into new figures, or introduce any percentage, total, average, or count that is not printed verbatim in VERIFIED WORKER FACTS below.
+- Our app runs an automated Accuracy Audit checking every number in your summary; any unmatched figure blocks Final delivery.
+- Do NOT make causal claims or strong forecasts when sample size is small (fewer than 30 rows); note limited sample size honestly.
+- Do NOT mention Machine Learning models or accuracy scores unless verified ML metrics appear in VERIFIED WORKER FACTS.
+- Use only standard ASCII punctuation and plain bullets (-), no fancy arrows or star glyphs.
 
 $langInstruction
 Structure the report cleanly with these clear sections:
 1. Executive Headline (1 strong sentence summarizing overall performance & data quality)
-2. Key Metrics & Highlights (bullet list of exact headline totals, averages, growth, and top/bottom performers)
-3. Trends, Segments & ML Insights (explain trends, correlations, clustering, forecast, or anomalies if provided)
+2. Key Metrics & Highlights (bullet list of exact headline totals, averages, growth, and top/bottom performers from facts)
+3. Trends, Segments & Statistical Insights (explain trends, correlations, or forecasts strictly if provided)
 4. Data Quality & Corrections Completed (briefly summarize cleaning & QA verification applied)
-5. Actionable Recommendations (3 concrete next steps based strictly on the findings)
+5. Actionable Recommendations (3 concrete next steps grounded strictly in the findings)
 
 VERIFIED WORKER FACTS:
 $contextFacts
@@ -431,7 +435,7 @@ Do NOT mention any AI tool names.
     fun suggestWorkersFromInstructions(instructions: String): Set<WorkerName>? {
         val text = instructions.trim().lowercase(Locale.ROOT)
         if (text.isEmpty()) return null
-        val matched = mutableSetOf(WorkerName.ENTRY, WorkerName.CHECK)
+        val matched = mutableSetOf(WorkerName.ENTRY, WorkerName.STATISTICS, WorkerName.CHECK)
         if (listOf("clean", "dup", "empty", "missing", "صاف", "خالی", "ڈپلیکیٹ").any { text.contains(it) }) {
             matched.add(WorkerName.CLEANING)
             matched.add(WorkerName.FORMATTING)

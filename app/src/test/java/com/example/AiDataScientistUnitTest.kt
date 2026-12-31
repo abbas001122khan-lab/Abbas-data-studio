@@ -73,4 +73,45 @@ class AiDataScientistUnitTest {
         assertEquals("250", exec.updatedFrame.rows[1][1])
         assertEquals(2, exec.changes.size)
     }
+
+    @Test
+    fun blocksFakeZeroFillOnFinancialColumnsAndReconcilesDedupWithAccuracyAudit() {
+        val frame = DataFrame(
+            columns = listOf("Product", "Price"),
+            rows = listOf(
+                listOf("Pen", "50"),
+                listOf("Pen", "50"),
+                listOf("Book", "")
+            )
+        )
+        val exec = AiDataScientist.applyAutonomousFixes(
+            input = frame,
+            fixes = listOf(
+                AutonomousFixAction(FixActionType.FILL_MISSING, column = "Price", strategy = "ZERO"),
+                AutonomousFixAction(FixActionType.DROP_DUPLICATE_ROWS)
+            )
+        )
+        // Must NOT invent fake "0" for Book's blank Price
+        assertEquals("", exec.updatedFrame.rows.last()[1])
+        // Duplicate removed (3 -> 2) and accounted for by AccuracyAudit
+        assertEquals(2, exec.updatedFrame.rowCount)
+        val audit = com.example.workers.AccuracyAudit.run(
+            output = com.example.model.PipelineOutput(
+                beforeFrame = frame,
+                afterFrame = exec.updatedFrame,
+                changes = exec.changes,
+                warnings = emptyList(),
+                logs = exec.logs
+            )
+        )
+        assertTrue("Expected dedup rows to reconcile cleanly, failed: ${audit.failedChecks}", audit.allPassed)
+        assertEquals(1, audit.removedRows)
+        assertEquals(1, audit.accountedRemovedRows)
+    }
+
+    @Test
+    fun instructionSuggestionsAlwaysIncludeStatisticsWorker() {
+        val suggested = com.example.ai.AiService.suggestWorkersFromInstructions("clean duplicates")
+        assertTrue(suggested != null && com.example.model.WorkerName.STATISTICS in suggested)
+    }
 }

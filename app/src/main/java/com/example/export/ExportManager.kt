@@ -161,16 +161,35 @@ object ExportManager {
                 }
                 OutputFormat.WORD -> {
                     val sections = mutableListOf<Pair<String, String>>()
-                    if (project.includeAiSummary && project.aiNarrative.isNotBlank()) {
+                    if (config.pdfIncludeNarrative && project.aiNarrative.isNotBlank()) {
                         sections.add("Executive Summary" to cleanChangeText(project.aiNarrative))
+                    } else if (config.pdfIncludeNarrative) {
+                        sections.add(
+                            "Executive Summary" to
+                                "Analyzed ${output.afterFrame.rowCount} rows × ${output.afterFrame.colCount} columns (quality score ${project.qualityScore}%)."
+                        )
                     }
-                    if (output.stats.isNotEmpty()) {
+                    if (config.pdfIncludeDashboard) {
+                        val dashLines = buildList {
+                            output.dashboard?.kpis?.forEach { kpi ->
+                                add("• ${kpi.title}: ${kpi.value}${if (kpi.subtitle.isNotBlank()) " (${kpi.subtitle})" else ""}")
+                            }
+                            output.analysis?.let { a ->
+                                if (a.bestPerformer.isNotBlank()) add("• Top Performer: ${a.bestPerformer}")
+                                if (a.trendDirection.isNotBlank()) add("• Trend Direction: ${a.trendDirection}")
+                            }
+                        }
+                        if (dashLines.isNotEmpty()) {
+                            sections.add("Dashboard Highlights & KPIs" to dashLines.joinToString("\n"))
+                        }
+                    }
+                    if (config.pdfIncludeStats && output.stats.isNotEmpty()) {
                         val statsText = output.stats.joinToString("\n") { s ->
                             "• ${s.column}: Sum ${ValueParsers.formatExact(s.sum)}, Mean ${ValueParsers.formatExact(s.mean)}, Median ${ValueParsers.formatExact(s.median)}, Range ${ValueParsers.formatExact(s.min)}–${ValueParsers.formatExact(s.max)}"
                         }
                         sections.add("Statistical Summary" to statsText)
                     }
-                    if (project.includeMlLab) {
+                    if (project.includeMlLab && config.pdfIncludeMl) {
                         output.mlReport?.let { ml ->
                             val mlLines = buildList {
                                 ml.executiveTakeawaysEn.forEach { add("• $it") }
@@ -187,17 +206,24 @@ object ExportManager {
                             }
                         }
                     }
-                    val changesText = if (activeChanges.isNotEmpty()) {
-                        activeChanges.joinToString("\n") { "• [${friendlyStageLabel(it.worker)}] ${cleanChangeText(it.descriptionEn)}" }
-                    } else "No modifications logged."
-                    sections.add("Revision & Processing Log (${activeChanges.size})" to changesText)
+                    if (config.pdfIncludeChangeLog) {
+                        val changesText = if (activeChanges.isNotEmpty()) {
+                            activeChanges.joinToString("\n") { "• [${friendlyStageLabel(it.worker)}] ${cleanChangeText(it.descriptionEn)}" }
+                        } else "No modifications logged."
+                        sections.add("Revision & Processing Log (${activeChanges.size})" to changesText)
+                    }
 
-                    val exportCols = if (config.fullDataExport) output.afterFrame.columns else output.afterFrame.columns.take(6)
-                    val exportRows = if (config.fullDataExport) output.afterFrame.rows else output.afterFrame.rows.take(40).map { it.take(6) }
-                    val wordTableTitle = if (config.fullDataExport) {
-                        "Complete Analyzed Dataset (${exportRows.size} of ${output.afterFrame.rowCount} rows)"
-                    } else {
-                        "Cleaned Data Preview (${exportRows.size} of ${output.afterFrame.rowCount} rows)"
+                    val includeWordTable = config.pdfIncludeDataTable
+                    val exportCols = if (!includeWordTable) emptyList()
+                    else if (config.fullDataExport) output.afterFrame.columns
+                    else output.afterFrame.columns.take(6)
+                    val exportRows = if (!includeWordTable) emptyList()
+                    else if (config.fullDataExport) output.afterFrame.rows
+                    else output.afterFrame.rows.take(40).map { it.take(6) }
+                    val wordTableTitle = when {
+                        !includeWordTable -> ""
+                        config.fullDataExport -> "Complete Analyzed Dataset (${exportRows.size} of ${output.afterFrame.rowCount} rows)"
+                        else -> "Cleaned Data Preview (${exportRows.size} of ${output.afterFrame.rowCount} rows)"
                     }
                     DocxHandler.writeReport(
                         outputFile = file,
@@ -372,6 +398,7 @@ object ExportManager {
         // Big-data safeguard: if user exports PDF/Word on large data (e.g. 50k–300k rows),
         // automatically attach complete 100%-rows CSV (and Excel up to 100k rows if missing) so ZERO client rows are ever lost!
         val needsFullCsvPair = config.fullDataExport &&
+            config.pdfIncludeDataTable &&
             output.afterFrame.rowCount > 5_000 &&
             OutputFormat.CSV !in chosenFormats &&
             OutputFormat.EXCEL !in chosenFormats
@@ -514,7 +541,7 @@ object ExportManager {
         }
 
         // 01. Cleaned Data snapshot
-        if (WorkerName.CLEANING in selected || WorkerName.ENTRY in selected) {
+        if (config.pdfIncludeDataTable && (WorkerName.CLEANING in selected || WorkerName.ENTRY in selected)) {
             val cleanedDf = output.stepFrames[WorkerName.CLEANING]
                 ?: output.stepFrames[WorkerName.ENTRY]
                 ?: output.afterFrame
@@ -522,14 +549,14 @@ object ExportManager {
         }
 
         // 02. Formatted Data snapshot
-        if (WorkerName.FORMATTING in selected) {
+        if (config.pdfIncludeDataTable && WorkerName.FORMATTING in selected) {
             val fmtDf = output.stepFrames[WorkerName.FORMATTING] ?: output.afterFrame
             exportDataFrameStep("02", "Formatted_Data", "Standardization", fmtDf)
         }
 
         // 03. Exploratory Analysis
         output.analysis?.let { analysis ->
-            if (WorkerName.ANALYSIS in selected) {
+            if ((config.pdfIncludeNarrative || config.pdfIncludeStats) && WorkerName.ANALYSIS in selected) {
                 val rows = buildList {
                     add(listOf("Domain", analysis.domain))
                     add(listOf("Top Performer", analysis.bestPerformer))
@@ -542,7 +569,7 @@ object ExportManager {
         }
 
         // 04. Statistical Summary
-        if (WorkerName.STATISTICS in selected && output.stats.isNotEmpty()) {
+        if ((config.pdfIncludeStats || config.isSummaryOnly) && WorkerName.STATISTICS in selected && output.stats.isNotEmpty()) {
             val statsDf = DataFrame(
                 listOf("Column", "Count", "Sum", "Mean", "Median", "Min", "Max", "StdDev"),
                 output.stats.map {
@@ -563,7 +590,7 @@ object ExportManager {
         }
 
         // 05. Visual Charts
-        if (WorkerName.GRAPH in selected && output.charts.isNotEmpty()) {
+        if ((config.pdfIncludeCharts || config.pdfIncludeDashboard) && WorkerName.GRAPH in selected && output.charts.isNotEmpty()) {
             val chartTargets = docFormats.ifEmpty { listOf(fallbackFormat) }
             chartTargets.forEach { fmt ->
                 val f = File(exportDir, "${baseName}_05_Charts_Report.${fmt.extension}")
@@ -624,7 +651,7 @@ object ExportManager {
 
         // 06. KPI Dashboard
         output.dashboard?.let { db ->
-            if (WorkerName.DASHBOARD in selected) {
+            if (config.pdfIncludeDashboard && WorkerName.DASHBOARD in selected) {
                 val kpiDf = DataFrame(
                     listOf("KPI", "Value", "Detail"),
                     db.kpis.map { listOf(it.title, it.value, it.subtitle) },
@@ -636,7 +663,7 @@ object ExportManager {
 
         // 07. Trend Forecast
         output.prediction?.let { pred ->
-            if (WorkerName.PREDICTION in selected) {
+            if (config.pdfIncludeForecast && WorkerName.PREDICTION in selected) {
                 val predDf = DataFrame(
                     listOf("Period", "Projected Value", "Confidence", "R²"),
                     pred.forecasts.map { (p, v) ->
@@ -648,8 +675,8 @@ object ExportManager {
             }
         }
 
-        // 08. Advanced Statistical Modeling (only if includeMlLab ON)
-        if (project.includeMlLab && output.mlReport != null) {
+        // 08. Advanced Statistical Modeling (only if includeMlLab AND pdfIncludeMl ON)
+        if (project.includeMlLab && config.pdfIncludeMl && output.mlReport != null) {
             val mlRows = buildMlRows(output.mlReport)
             if (mlRows.isNotEmpty()) {
                 val lbl = if (config.whiteLabelClean) "Advanced Analytics" else "ML Lab"
@@ -658,7 +685,7 @@ object ExportManager {
         }
 
         // 09. Quality Assurance & Change Log
-        if (activeChanges.isNotEmpty()) {
+        if (config.pdfIncludeChangeLog && activeChanges.isNotEmpty()) {
             val logDf = DataFrame(
                 listOf("Stage", "Category", "Description"),
                 activeChanges.map { listOf(friendlyStageLabel(it.worker), it.type.replace('_', ' '), cleanChangeText(it.descriptionEn)) },
@@ -683,88 +710,100 @@ object ExportManager {
         val sheets = mutableListOf<StyledExcelSheet>()
         val isPowerBi = project.dashboardTemplateName.equals("POWER_BI", ignoreCase = true)
 
-        // 1. Executive Summary sheet
-        val summaryRows = mutableListOf<List<String>>()
-        summaryRows.add(listOf("Report Title", reportTitle, "Active Deliverable"))
-        summaryRows.add(listOf("Client / Subject", project.clientName.ifBlank { "Client" }, "Verified"))
-        if (config.includeOrderNumber && project.fiverrOrderNo.isNotBlank()) {
-            summaryRows.add(listOf("Reference #", project.fiverrOrderNo, "Order Tracking"))
-        }
-        summaryRows.add(listOf("Detected Domain", output.analysis?.domain ?: project.domain, "Auto-Detected"))
-        summaryRows.add(listOf("Rows (Before to After)", "${output.beforeFrame.rowCount} to ${output.afterFrame.rowCount}", "Cleaned"))
-        summaryRows.add(listOf("Columns", output.afterFrame.colCount.toString(), "Structured"))
-        summaryRows.add(listOf("Data Quality Score", "${project.qualityScore}%", if (project.qualityScore >= 85) "PASS" else "Reviewed"))
-        summaryRows.add(listOf("Changes Applied", activeChanges.size.toString(), "Audited"))
-        if (authorLine != null) {
-            summaryRows.add(listOf("Prepared By", authorLine, "Analyst"))
-        }
-        output.analysis?.let { a ->
-            if (a.bestPerformer.isNotBlank()) summaryRows.add(listOf("Top Performer", a.bestPerformer, "Insight"))
-            if (a.trendDirection.isNotBlank()) summaryRows.add(listOf("Trend Direction", a.trendDirection, "Trend"))
-        }
-        if (project.includeMlLab) {
-            output.mlReport?.recommendedModel?.let { rec ->
-                summaryRows.add(
-                    listOf(
-                        "Best ML Model",
-                        "${rec.modelType.label} (R2=${String.format(Locale.ROOT, "%.2f", rec.rSquared)})",
-                        "RECOMMENDED"
-                    )
-                )
+        // 1. Executive Summary sheet (only when Summary or Dashboard is selected)
+        if (config.pdfIncludeNarrative || config.pdfIncludeDashboard) {
+            val summaryRows = mutableListOf<List<String>>()
+            summaryRows.add(listOf("Report Title", reportTitle, "Active Deliverable"))
+            summaryRows.add(listOf("Client / Subject", project.clientName.ifBlank { "Client" }, "Verified"))
+            if (config.includeOrderNumber && project.fiverrOrderNo.isNotBlank()) {
+                summaryRows.add(listOf("Reference #", project.fiverrOrderNo, "Order Tracking"))
             }
-        }
-        if (project.includeAiSummary && project.aiNarrative.isNotBlank()) {
-            val brief = cleanChangeText(project.aiNarrative)
-                .replace(Regex("\\s+"), " ")
-                .take(280)
-            summaryRows.add(listOf("Executive Brief", brief, "Summary"))
-        }
-        sheets.add(
-            StyledExcelSheet(
-                name = "Executive Summary",
-                frame = DataFrame(listOf("Metric", "Value", "Status"), summaryRows, "Executive Summary"),
-                headerTheme = if (isPowerBi) ExcelHeaderTheme.CHARCOAL else ExcelHeaderTheme.NAVY,
-                titleBanner = reportTitle,
-                subtitleBanner = subtitle,
-                enableAutoFilter = false,
-                enableFreezeHeader = true,
-                addTotalsRow = false
-            )
-        )
-
-        // 2. Cleaned Data sheet (with full formatting, freeze panes, auto-filter, live Totals row)
-        sheets.add(
-            StyledExcelSheet(
-                name = "Cleaned Data",
-                frame = output.afterFrame,
-                headerTheme = ExcelHeaderTheme.NAVY,
-                enableAutoFilter = output.afterFrame.columns.isNotEmpty() && output.afterFrame.rowCount > 0,
-                enableFreezeHeader = true,
-                addTotalsRow = output.afterFrame.rowCount in 2..300_000,
-                enableConditionalFormatting = true
-            )
-        )
-
-        // 3. Pivot Summary sheet (Top Category x Primary Numeric Metric with Count, Sum, Avg, Share %)
-        val pivotDf = buildPivotSummaryFrame(output.afterFrame)
-        if (pivotDf != null) {
+            summaryRows.add(listOf("Detected Domain", output.analysis?.domain ?: project.domain, "Auto-Detected"))
+            summaryRows.add(listOf("Rows (Before to After)", "${output.beforeFrame.rowCount} to ${output.afterFrame.rowCount}", "Cleaned"))
+            summaryRows.add(listOf("Columns", output.afterFrame.colCount.toString(), "Structured"))
+            summaryRows.add(listOf("Data Quality Score", "${project.qualityScore}%", if (project.qualityScore >= 85) "PASS" else "Reviewed"))
+            summaryRows.add(listOf("Changes Applied", activeChanges.size.toString(), "Audited"))
+            if (authorLine != null) {
+                summaryRows.add(listOf("Prepared By", authorLine, "Analyst"))
+            }
+            output.analysis?.let { a ->
+                if (a.bestPerformer.isNotBlank()) summaryRows.add(listOf("Top Performer", a.bestPerformer, "Insight"))
+                if (a.trendDirection.isNotBlank()) summaryRows.add(listOf("Trend Direction", a.trendDirection, "Trend"))
+            }
+            if (config.pdfIncludeDashboard) {
+                output.dashboard?.kpis?.forEach { kpi ->
+                    summaryRows.add(listOf("KPI: ${kpi.title}", kpi.value, kpi.subtitle.ifBlank { "Dashboard" }))
+                }
+            }
+            if (project.includeMlLab && config.pdfIncludeMl) {
+                output.mlReport?.recommendedModel?.let { rec ->
+                    summaryRows.add(
+                        listOf(
+                            "Best ML Model",
+                            "${rec.modelType.label} (R2=${String.format(Locale.ROOT, "%.2f", rec.rSquared)})",
+                            "RECOMMENDED"
+                        )
+                    )
+                }
+            }
+            if (config.pdfIncludeNarrative && project.aiNarrative.isNotBlank()) {
+                val brief = cleanChangeText(project.aiNarrative)
+                    .replace(Regex("\\s+"), " ")
+                    .take(360)
+                summaryRows.add(listOf("Executive Summary", brief, "Summary"))
+            }
+            val sheetTitle = if (config.isDashboardOnly) "Dashboard Overview" else "Executive Summary"
             sheets.add(
                 StyledExcelSheet(
-                    name = "Pivot Summary",
-                    frame = pivotDf,
-                    headerTheme = if (isPowerBi) ExcelHeaderTheme.TEAL else ExcelHeaderTheme.INDIGO,
-                    titleBanner = "Pivot Analysis — ${pivotDf.sheetName}",
-                    subtitleBanner = "Grouped totals, averages, record counts, and share percentages",
-                    enableAutoFilter = true,
+                    name = sheetTitle,
+                    frame = DataFrame(listOf("Metric", "Value", "Status"), summaryRows, sheetTitle),
+                    headerTheme = if (isPowerBi) ExcelHeaderTheme.CHARCOAL else ExcelHeaderTheme.NAVY,
+                    titleBanner = reportTitle,
+                    subtitleBanner = subtitle,
+                    enableAutoFilter = false,
                     enableFreezeHeader = true,
-                    addTotalsRow = true,
+                    addTotalsRow = false
+                )
+            )
+        }
+
+        // 2. Cleaned Data sheet (only when Analyzed Data checkbox is ticked)
+        if (config.pdfIncludeDataTable) {
+            sheets.add(
+                StyledExcelSheet(
+                    name = "Cleaned Data",
+                    frame = output.afterFrame,
+                    headerTheme = ExcelHeaderTheme.NAVY,
+                    enableAutoFilter = output.afterFrame.columns.isNotEmpty() && output.afterFrame.rowCount > 0,
+                    enableFreezeHeader = true,
+                    addTotalsRow = output.afterFrame.rowCount in 2..300_000,
                     enableConditionalFormatting = true
                 )
             )
         }
 
-        // 4. Proper Numeric Statistics sheet
-        if (output.stats.isNotEmpty()) {
+        // 3. Pivot Summary sheet (only when Dashboard checkbox is ticked)
+        if (config.pdfIncludeDashboard) {
+            val pivotDf = buildPivotSummaryFrame(output.afterFrame)
+            if (pivotDf != null) {
+                sheets.add(
+                    StyledExcelSheet(
+                        name = "Pivot Summary",
+                        frame = pivotDf,
+                        headerTheme = if (isPowerBi) ExcelHeaderTheme.TEAL else ExcelHeaderTheme.INDIGO,
+                        titleBanner = "Pivot Analysis — ${pivotDf.sheetName}",
+                        subtitleBanner = "Grouped totals, averages, record counts, and share percentages",
+                        enableAutoFilter = true,
+                        enableFreezeHeader = true,
+                        addTotalsRow = true,
+                        enableConditionalFormatting = true
+                    )
+                )
+            }
+        }
+
+        // 4. Proper Numeric Statistics sheet (only when Statistics or Summary/Dashboard is ticked)
+        if ((config.pdfIncludeStats || config.isSummaryOnly) && output.stats.isNotEmpty()) {
             val statsDf = DataFrame(
                 listOf("Column", "Count", "Sum", "Mean", "Median", "Min", "Max", "Std Dev"),
                 output.stats.map { s ->
@@ -795,8 +834,8 @@ object ExportManager {
             )
         }
 
-        // 5. ML Model Comparison Tournament sheet
-        if (project.includeMlLab) {
+        // 5. ML Model Comparison Tournament sheet (only if BOTH project ML Lab and export ML checkbox are ON)
+        if (project.includeMlLab && config.pdfIncludeMl) {
             output.mlReport?.let { ml ->
                 if (ml.modelComparison.isNotEmpty()) {
                     val sheetTitle = if (config.whiteLabelClean) "Predictive Models" else "ML Model Comparison"
@@ -850,8 +889,8 @@ object ExportManager {
             }
         }
 
-        // 6. Audit / Change Log sheet
-        if (activeChanges.isNotEmpty()) {
+        // 6. Audit / Change Log sheet (only when Change Log checkbox is ticked)
+        if (config.pdfIncludeChangeLog && activeChanges.isNotEmpty()) {
             val changesDf = DataFrame(
                 listOf("Stage", "Category", "Description"),
                 activeChanges.map {
@@ -872,6 +911,20 @@ object ExportManager {
                     subtitleBanner = "${activeChanges.size} verified modifications applied",
                     enableAutoFilter = true,
                     enableFreezeHeader = true
+                )
+            )
+        }
+        // Safe fallback so workbook is never empty even if all optional sheets were empty
+        if (sheets.isEmpty()) {
+            sheets.add(
+                StyledExcelSheet(
+                    name = "Cleaned Data",
+                    frame = output.afterFrame,
+                    headerTheme = ExcelHeaderTheme.NAVY,
+                    enableAutoFilter = output.afterFrame.columns.isNotEmpty() && output.afterFrame.rowCount > 0,
+                    enableFreezeHeader = true,
+                    addTotalsRow = output.afterFrame.rowCount in 2..300_000,
+                    enableConditionalFormatting = true
                 )
             )
         }
@@ -1143,11 +1196,11 @@ object ExportManager {
         val tplChartColors = tpl.chartPaletteHex.map { hex -> runCatching { Color.parseColor(hex) }.getOrDefault(tplPrimaryInt) }
 
         val showDashboard = exportConfig.pdfIncludeDashboard
-        val showNarrative = exportConfig.pdfIncludeNarrative && project.aiNarrative.isNotBlank()
+        val showNarrative = exportConfig.pdfIncludeNarrative
         val showStats = exportConfig.pdfIncludeStats && output.stats.isNotEmpty()
         val showCharts = exportConfig.pdfIncludeCharts && output.charts.isNotEmpty()
         val showForecast = exportConfig.pdfIncludeForecast && output.prediction != null
-        val showMl = exportConfig.pdfIncludeMl && output.mlReport != null
+        val showMl = project.includeMlLab && exportConfig.pdfIncludeMl && output.mlReport != null
         val showDataTable = exportConfig.pdfIncludeDataTable && output.afterFrame.columns.isNotEmpty() && output.afterFrame.rows.isNotEmpty()
         val showChangeLog = exportConfig.pdfIncludeChangeLog && activeChangeTexts.isNotEmpty()
 
@@ -1205,7 +1258,14 @@ object ExportManager {
             }
             val alignment = if (isUrdu) Layout.Alignment.ALIGN_OPPOSITE else Layout.Alignment.ALIGN_NORMAL
             val boxPad = 12f
-            val cleanNarrative = if (whiteLabelClean) scrubInternalTags(project.aiNarrative) else project.aiNarrative
+            val rawNarrative = project.aiNarrative.ifBlank {
+                if (isUrdu) {
+                    "تجزیہ مکمل ہوا: ${output.afterFrame.rowCount} قطاریں اور ${output.afterFrame.colCount} کالم (کوالٹی اسکور ${project.qualityScore}%)۔"
+                } else {
+                    "Analyzed ${output.afterFrame.rowCount} rows across ${output.afterFrame.colCount} columns (quality score ${project.qualityScore}%)."
+                }
+            }
+            val cleanNarrative = if (whiteLabelClean) scrubInternalTags(rawNarrative) else rawNarrative
             val layout = StaticLayout.Builder.obtain(
                 cleanNarrative, 0, cleanNarrative.length, textPaint, (contentWidth - boxPad * 2).toInt()
             ).setAlignment(alignment).setLineSpacing(2f, if (isUrdu) 1.35f else 1.25f).build()

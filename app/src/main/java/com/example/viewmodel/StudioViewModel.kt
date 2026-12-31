@@ -7,6 +7,8 @@ import androidx.lifecycle.viewModelScope
 import com.example.AbbasDataStudioApp
 import com.example.ai.AiDataScientist
 import com.example.ai.AiService
+import com.example.ai.DashboardImageMatcher
+import com.example.ai.DashboardMatchUiState
 import com.example.ai.DataScientistReport
 import com.example.ai.GeminiQaGate
 import com.example.ai.StepQaResult
@@ -35,10 +37,15 @@ import com.example.model.PipelineOutput
 import com.example.model.ProjectStatus
 import com.example.model.StudioProject
 import com.example.model.WorkMode
+import com.example.model.AutoPipelineStep
+import com.example.model.PipelineStageMapper
+import com.example.model.StageProgressItem
+import com.example.model.WorkerExecState
 import com.example.model.WorkerName
 import com.example.model.WorkerOptions
 import com.example.model.WorkerProgressItem
 import com.example.model.WorkflowStep
+import com.example.workers.ProblemFixer
 import com.example.workers.ValueParsers
 import com.example.workers.WorkerPipeline
 import com.example.ui.screens.AiChatMessage
@@ -71,7 +78,12 @@ data class ProcessUiState(
     val items: List<WorkerProgressItem> = emptyList(),
     val logs: List<String> = emptyList(),
     val isRunning: Boolean = false,
-    val qaGateBanner: String = ""
+    val qaGateBanner: String = "",
+    val stages: List<StageProgressItem> = emptyList(),
+    val currentStage: AutoPipelineStep = AutoPipelineStep.UPLOAD,
+    val totalChangesCount: Int = 0,
+    val rowsIn: Int = 0,
+    val rowsOut: Int = 0
 )
 
 class StudioViewModel(application: Application) : AndroidViewModel(application) {
@@ -142,6 +154,9 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
 
     private val _isBusy = MutableStateFlow(false)
     val isBusy: StateFlow<Boolean> = _isBusy.asStateFlow()
+
+    private val _dashboardMatchState = MutableStateFlow<DashboardMatchUiState>(DashboardMatchUiState.Idle)
+    val dashboardMatchState: StateFlow<DashboardMatchUiState> = _dashboardMatchState.asStateFlow()
 
     private val _aiOfflineBannerVisible = MutableStateFlow(false)
     val aiOfflineBannerVisible: StateFlow<Boolean> = _aiOfflineBannerVisible.asStateFlow()
@@ -854,7 +869,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         val suggested = AiService.suggestWorkersFromInstructions(text)
         val updated = project.copy(
             instructions = text,
-            selectedWorkers = suggested ?: project.selectedWorkers
+            selectedWorkers = (suggested ?: project.selectedWorkers) + WorkerName.STATISTICS
         )
         _activeProject.value = updated
         viewModelScope.launch { repo.upsertProject(updated) }
@@ -870,7 +885,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                 WorkerName.ANALYSIS, WorkerName.STATISTICS, WorkerName.GRAPH, WorkerName.CHECK
             )
             WorkMode.PREMIUM, WorkMode.FULL_AI -> WorkerName.entries.toSet()
-        }
+        } + WorkerName.STATISTICS
         val updated = project.copy(workMode = mode, selectedWorkers = defaultWorkers)
         _activeProject.value = updated
     }
@@ -884,14 +899,14 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                 WorkerName.ANALYSIS, WorkerName.STATISTICS, WorkerName.GRAPH,
                 WorkerName.DASHBOARD, WorkerName.PREDICTION, WorkerName.CHECK
             )
-            "clean", "basic" -> setOf(WorkerName.ENTRY, WorkerName.CLEANING, WorkerName.FORMATTING, WorkerName.CHECK)
+            "clean", "basic" -> setOf(WorkerName.ENTRY, WorkerName.CLEANING, WorkerName.FORMATTING, WorkerName.STATISTICS, WorkerName.CHECK)
             "standard", "clean_graphs" -> setOf(
                 WorkerName.ENTRY, WorkerName.CLEANING, WorkerName.FORMATTING,
                 WorkerName.ANALYSIS, WorkerName.STATISTICS, WorkerName.GRAPH, WorkerName.CHECK
             )
-            "predict" -> setOf(WorkerName.ENTRY, WorkerName.CLEANING, WorkerName.FORMATTING, WorkerName.PREDICTION, WorkerName.CHECK)
+            "predict" -> setOf(WorkerName.ENTRY, WorkerName.CLEANING, WorkerName.FORMATTING, WorkerName.STATISTICS, WorkerName.PREDICTION, WorkerName.CHECK)
             else -> WorkerName.entries.toSet()
-        }
+        } + WorkerName.STATISTICS
         val formats = when (preset) {
             "premium", "all" -> setOf(OutputFormat.PDF, OutputFormat.EXCEL, OutputFormat.WORD)
             "power_bi" -> setOf(OutputFormat.PDF, OutputFormat.EXCEL)
@@ -900,7 +915,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             else -> project.outputFormats
         }
         val (workMode, mlOn, aiFixOn, aiSumOn, pdfTblOn) = when (preset) {
-            "premium", "all" -> TierConfig(WorkMode.PREMIUM, true, true, true, true)
+            "premium", "all" -> TierConfig(WorkMode.PREMIUM, false, true, true, true)
             "power_bi" -> TierConfig(WorkMode.WORKERS, false, true, true, true)
             "standard", "clean_graphs" -> TierConfig(WorkMode.WORKERS, false, true, true, true)
             "predict" -> TierConfig(WorkMode.WORKERS, false, false, true, false)
@@ -960,14 +975,23 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         val project = _activeProject.value ?: return
         val mapped = updatedList.filter { it.selected }.mapNotNull { it.mappedWorker }.toSet()
         if (mapped.isNotEmpty()) {
-            _activeProject.value = project.copy(selectedWorkers = mapped)
+            _activeProject.value = project.copy(selectedWorkers = mapped + WorkerName.STATISTICS)
         }
     }
 
     fun toggleWorker(worker: WorkerName) {
         val project = _activeProject.value ?: return
+        if (worker == WorkerName.STATISTICS) {
+            val isUrdu = settings.value.languageCode == "ur"
+            emitToast(
+                if (isUrdu) "شماریات ورکر (Statistics) ایپ میں لازمی ہے — بند نہیں کیا جا سکتا۔"
+                else "Statistics Worker is mandatory and stays enabled."
+            )
+            return
+        }
         val next = project.selectedWorkers.toMutableSet()
         if (worker in next) next.remove(worker) else next.add(worker)
+        next.add(WorkerName.STATISTICS)
         if (next.isEmpty()) next.add(WorkerName.ENTRY)
         _activeProject.value = project.copy(selectedWorkers = next)
     }
@@ -1012,6 +1036,59 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         viewModelScope.launch { repo.upsertProject(updated) }
     }
 
+    fun clearDashboardMatchState() {
+        _dashboardMatchState.value = DashboardMatchUiState.Idle
+    }
+
+    fun applyDashboardTemplateImage(uri: Uri) {
+        val project = _activeProject.value ?: return
+        val isUrdu = settings.value.languageCode == "ur"
+        _dashboardMatchState.value = DashboardMatchUiState.Matching(
+            messageEn = "Reading uploaded dashboard template image...",
+            messageUr = "اپلوڈ کردہ ڈیش بورڈ تصویر پڑھی جا رہی ہے..."
+        )
+        viewModelScope.launch {
+            try {
+                val bitmap = withContext(Dispatchers.IO) {
+                    DashboardImageMatcher.decodeSafeBitmap(getApplication(), uri, maxDim = 1024)
+                }
+                if (bitmap == null) {
+                    _dashboardMatchState.value = DashboardMatchUiState.Error(
+                        messageEn = "Could not read that image. Try a clear PNG or JPG screenshot.",
+                        messageUr = "یہ تصویر پڑھی نہیں جا سکی — واضح PNG یا JPG تصویر استعمال کریں۔"
+                    )
+                    return@launch
+                }
+                val allowAi = project.aiProviderMode != AiProviderMode.NONE
+                val result = try {
+                    DashboardImageMatcher.matchDashboardImage(
+                        bitmap = bitmap,
+                        allowAiFallback = allowAi,
+                        isUrdu = isUrdu,
+                        onStatus = { en, ur ->
+                            _dashboardMatchState.value = DashboardMatchUiState.Matching(en, ur)
+                        }
+                    )
+                } finally {
+                    bitmap.recycle()
+                }
+                setDashboardTemplate(result.template.id)
+                _dashboardMatchState.value = DashboardMatchUiState.Matched(result)
+                emitToast(
+                    if (isUrdu) "ڈیش بورڈ '${result.template.titleUr}' لاگو کر دیا گیا (صرف اصل ڈیٹا)"
+                    else "Dashboard '${result.template.titleEn}' applied with your real data"
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _dashboardMatchState.value = DashboardMatchUiState.Error(
+                    messageEn = e.localizedMessage ?: "Failed to match template image.",
+                    messageUr = e.localizedMessage ?: "تصویر کا لے آؤٹ میچ نہیں ہو سکا۔"
+                )
+            }
+        }
+    }
+
     // --- Live Processing ---
 
     fun startProcessing() {
@@ -1021,8 +1098,23 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             return
         }
         pipelineCancelled = false
+        val initialRows = rawBeforeFrame.rowCount
+        val isUrduNow = settings.value.languageCode == "ur"
+        val initialStages = PipelineStageMapper.mapToStages(
+            workerItems = emptyList(),
+            rowsIn = initialRows,
+            rowsOut = initialRows,
+            isUrdu = isUrduNow
+        )
         _workflowStep.value = WorkflowStep.PROCESSING
-        _processState.value = ProcessUiState(isRunning = true, progress = 0f)
+        _processState.value = ProcessUiState(
+            isRunning = true,
+            progress = 0f,
+            stages = initialStages,
+            currentStage = AutoPipelineStep.UPLOAD,
+            rowsIn = initialRows,
+            rowsOut = initialRows
+        )
 
         pipelineJob?.cancel()
         pipelineJob = viewModelScope.launch {
@@ -1040,14 +1132,16 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                 )
 
                 val collectedStepQa = mutableListOf<StepQaResult>()
+                var latestWorkerItems: List<WorkerProgressItem> = emptyList()
                 var finalOutput = withContext(Dispatchers.Default) {
                     WorkerPipeline.execute(
                         input = rawBeforeFrame,
-                        selectedWorkers = project.selectedWorkers,
+                        selectedWorkers = project.selectedWorkers + WorkerName.STATISTICS,
                         options = options,
                         isCancelled = { pipelineCancelled },
                         onProgress = { pct, items, logLine ->
-                            val verifying = items.firstOrNull { it.state == com.example.model.WorkerExecState.VERIFYING }
+                            latestWorkerItems = items
+                            val verifying = items.firstOrNull { it.state == WorkerExecState.VERIFYING }
                             val banner = when {
                                 verifying != null -> if (settings.value.languageCode == "ur") {
                                     "جمنائی AI جانچ رہا ہے: ${verifying.worker.labelUr}..."
@@ -1064,13 +1158,25 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                                 }
                                 else -> ""
                             }
+                            val currentRowsOut = items.lastOrNull { it.state == WorkerExecState.DONE && it.rowsAfter >= 0 }?.rowsAfter ?: initialRows
+                            val mappedStages = PipelineStageMapper.mapToStages(
+                                workerItems = items,
+                                rowsIn = initialRows,
+                                rowsOut = currentRowsOut,
+                                isUrdu = settings.value.languageCode == "ur"
+                            )
                             val curLogs = _processState.value.logs
                             _processState.value = ProcessUiState(
                                 progress = pct * 0.72f,
                                 items = items,
                                 logs = (curLogs + logLine).takeLast(80),
                                 isRunning = true,
-                                qaGateBanner = banner
+                                qaGateBanner = banner,
+                                stages = mappedStages,
+                                currentStage = PipelineStageMapper.currentActiveStage(mappedStages),
+                                totalChangesCount = items.sumOf { it.changesCount },
+                                rowsIn = initialRows,
+                                rowsOut = currentRowsOut
                             )
                         },
                         onVerifyStep = { worker, before, after, result ->
@@ -1137,10 +1243,27 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                         repairedFrame = scientistRes.updatedFrame
                     }
                     mergedWarnings = (scientistRes.warnings + mergedWarnings).distinctBy { it.message }
+                    val autoFixCount = scientistRes.changes.size
+                    val repairedRowsOut = repairedFrame.rowCount
+                    val cleanRepairNote = if (autoFixCount > 0) {
+                        if (settings.value.languageCode == "ur") "$autoFixCount خودکار مرمت" else "$autoFixCount auto-repairs applied"
+                    } else ""
+                    val updatedStages = PipelineStageMapper.mapToStages(
+                        workerItems = latestWorkerItems,
+                        rowsIn = initialRows,
+                        rowsOut = repairedRowsOut,
+                        autoRepairNote = cleanRepairNote,
+                        autoRepairChanges = autoFixCount,
+                        isUrdu = settings.value.languageCode == "ur"
+                    )
                     _processState.value = _processState.value.copy(
                         progress = 0.88f,
                         logs = (_processState.value.logs + scientistRes.logs).takeLast(80),
-                        isRunning = true
+                        isRunning = true,
+                        stages = updatedStages,
+                        currentStage = AutoPipelineStep.SUMMARY,
+                        totalChangesCount = mergedChanges.size,
+                        rowsOut = repairedRowsOut
                     )
                 } else {
                     _dataScientistReport.value = null
@@ -1149,12 +1272,13 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                     _processState.value = _processState.value.copy(
                         progress = 0.85f,
                         logs = (_processState.value.logs + skipMsg).takeLast(80),
-                        isRunning = true
+                        isRunning = true,
+                        currentStage = AutoPipelineStep.SUMMARY
                     )
                 }
 
                 if (shouldRunMlLab) {
-                    val mlLog = "ML Lab: Training correlation, regression, K-Means clustering & anomaly models..."
+                    val mlLog = "Optional Statistical Lab: Running read-only exploratory models (does not edit data)..."
                     extraLogs = extraLogs + mlLog
                     _processState.value = _processState.value.copy(
                         progress = 0.92f,
@@ -1162,7 +1286,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                         isRunning = true
                     )
                 } else {
-                    val skipMl = "Skipped ML Lab (turned OFF for this order)."
+                    val skipMl = "Skipped optional ML Lab (OFF by default)."
                     extraLogs = extraLogs + skipMl
                     _processState.value = _processState.value.copy(
                         progress = 0.92f,
@@ -1181,12 +1305,28 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                     project = runningProject
                 ).copy(logs = finalOutput.logs + extraLogs, stepFrames = savedStepFrames)
 
+                val totalChangeCount = finalOutput.changes.size
+                val finalRowsOut = finalOutput.afterFrame.rowCount
+                val repairChangesCount = (totalChangeCount - latestWorkerItems.sumOf { it.changesCount }).coerceAtLeast(0)
+
                 // Narrative strictly obeys includeAiSummary toggle
+                val summaryStagesRunning = PipelineStageMapper.mapToStages(
+                    workerItems = latestWorkerItems,
+                    rowsIn = initialRows,
+                    rowsOut = finalRowsOut,
+                    autoRepairChanges = repairChangesCount,
+                    summaryState = WorkerExecState.RUNNING,
+                    isUrdu = settings.value.languageCode == "ur"
+                )
                 val narrativeRes = if (wantsNarrative) {
                     _processState.value = _processState.value.copy(
                         progress = 0.96f,
                         logs = (_processState.value.logs + "Writing executive summary for ticked results...").takeLast(80),
-                        isRunning = true
+                        isRunning = true,
+                        stages = summaryStagesRunning,
+                        currentStage = AutoPipelineStep.SUMMARY,
+                        totalChangesCount = totalChangeCount,
+                        rowsOut = finalRowsOut
                     )
                     AiService.generateNarrative(runningProject, finalOutput, settings.value)
                 } else {
@@ -1205,6 +1345,20 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                     (runningProject.workMode == WorkMode.FULL_AI || runningProject.aiProviderMode != AiProviderMode.NONE)
                 narrativeRes.switchToastMessage?.let { emitToast(it) }
 
+                // Algorithmic audit for unsupported conclusions (small-sample trend claims & unmatched numbers)
+                val conclusionWarnings = ProblemFixer.auditConclusions(
+                    narrative = narrativeRes.text,
+                    frame = finalOutput.afterFrame,
+                    stats = finalOutput.stats,
+                    analysis = finalOutput.analysis,
+                    isUrdu = settings.value.languageCode == "ur"
+                )
+                if (conclusionWarnings.isNotEmpty()) {
+                    finalOutput = finalOutput.copy(
+                        warnings = (finalOutput.warnings + conclusionWarnings).distinctBy { it.message }
+                    )
+                }
+
                 // Final built-in Gemini AI QA Sign-Off audit on the entire finished project
                 val qualityBefore = ValueParsers.buildDataSummary(finalOutput.beforeFrame).qualityScore
                 val qualityAfter = scientistReport?.healthScoreAfter
@@ -1214,11 +1368,25 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                 } else {
                     "Final Gemini AI Audit: Verifying complete deliverable..."
                 }
+                val qaStages = PipelineStageMapper.mapToStages(
+                    workerItems = latestWorkerItems,
+                    rowsIn = initialRows,
+                    rowsOut = finalRowsOut,
+                    autoRepairChanges = repairChangesCount,
+                    summaryState = WorkerExecState.VERIFYING,
+                    summaryNote = if (settings.value.languageCode == "ur") "حتمی آڈٹ جاری..." else "Final QA check running...",
+                    finalFilesState = WorkerExecState.RUNNING,
+                    isUrdu = settings.value.languageCode == "ur"
+                )
                 _processState.value = _processState.value.copy(
                     progress = 0.98f,
                     qaGateBanner = finalQaBanner,
                     logs = (_processState.value.logs + "Built-in Gemini AI: running final deliverable QA sign-off...").takeLast(80),
-                    isRunning = true
+                    isRunning = true,
+                    stages = qaStages,
+                    currentStage = AutoPipelineStep.FINAL_FILES,
+                    totalChangesCount = totalChangeCount,
+                    rowsOut = finalRowsOut
                 )
                 val finalQa = withContext(Dispatchers.Default) {
                     GeminiQaGate.verifyFinalDeliverable(
@@ -1251,9 +1419,24 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                     lastStep = WorkflowStep.REVIEW
                 )
 
-                _pipelineOutput.value = finalOutput
-                _activeChanges.value = finalOutput.changes
-                _activeWarnings.value = finalOutput.warnings
+                val accuracyReport = com.example.workers.AccuracyAudit.run(
+                    output = finalOutput,
+                    project = finalProject,
+                    narrativeOverride = narrativeRes.text,
+                    activeChanges = finalOutput.changes.filter { !it.reverted }
+                )
+                val auditedOutput = finalOutput.copy(
+                    accuracyReport = accuracyReport,
+                    logs = finalOutput.logs + if (accuracyReport.allPassed) {
+                        "Accuracy Audit PASSED (${accuracyReport.checks.size}/${accuracyReport.checks.size} checks verified)."
+                    } else {
+                        "Accuracy Audit NEEDS REVIEW: ${accuracyReport.failedChecks.joinToString("; ") { it.title }}"
+                    }
+                )
+
+                _pipelineOutput.value = auditedOutput
+                _activeChanges.value = auditedOutput.changes
+                _activeWarnings.value = auditedOutput.warnings
                 _activeProject.value = finalProject
                 repo.upsertProject(finalProject)
                 repo.replaceChanges(finalProject.id, finalOutput.changes)
@@ -1261,9 +1444,32 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                 repo.saveFrameCache(finalProject.id, "before", finalOutput.beforeFrame)
                 repo.saveFrameCache(finalProject.id, "after", finalOutput.afterFrame)
 
+                val doneStages = PipelineStageMapper.mapToStages(
+                    workerItems = latestWorkerItems,
+                    rowsIn = initialRows,
+                    rowsOut = finalRowsOut,
+                    autoRepairChanges = repairChangesCount,
+                    summaryState = WorkerExecState.DONE,
+                    summaryNote = if (wantsNarrative) {
+                        if (settings.value.languageCode == "ur") "خلاصہ + QA ${finalQa.overallScore}/100" else "Summary + QA ${finalQa.overallScore}/100"
+                    } else {
+                        if (settings.value.languageCode == "ur") "بنیادی خلاصہ + QA ${finalQa.overallScore}/100" else "Basic summary + QA ${finalQa.overallScore}/100"
+                    },
+                    finalFilesState = if (accuracyReport.allPassed) WorkerExecState.DONE else WorkerExecState.VERIFYING,
+                    finalFilesNote = if (accuracyReport.allPassed) {
+                        if (settings.value.languageCode == "ur") "آڈٹ پاس — ڈیٹا، خلاصہ اور ڈیش بورڈ تیار" else "Audit passed — data, summary & dashboard ready"
+                    } else {
+                        if (settings.value.languageCode == "ur") "آڈٹ الرٹ: فائنل سے پہلے جائزہ لیں" else "Audit flagged ${accuracyReport.failedChecks.size} check(s) before Final"
+                    },
+                    isUrdu = settings.value.languageCode == "ur"
+                )
                 _processState.value = _processState.value.copy(
                     progress = 1f,
                     isRunning = false,
+                    stages = doneStages,
+                    currentStage = AutoPipelineStep.FINAL_FILES,
+                    totalChangesCount = totalChangeCount,
+                    rowsOut = finalRowsOut,
                     qaGateBanner = if (settings.value.languageCode == "ur") {
                         "فائنل آڈٹ مکمل: ${finalQa.overallScore}/100 (${finalQa.grade})"
                     } else {
@@ -1471,11 +1677,34 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
 
     fun finalizeToExport() {
         val project = _activeProject.value ?: return
+        val currentOut = _pipelineOutput.value
+        val auditReport = if (currentOut != null) {
+            com.example.workers.AccuracyAudit.run(
+                output = currentOut,
+                project = project,
+                activeChanges = _activeChanges.value.filter { !it.reverted },
+                exportedFiles = _exportedFiles.value,
+                exportConfig = _exportConfig.value
+            ).also { rep ->
+                _pipelineOutput.value = currentOut.copy(accuracyReport = rep)
+            }
+        } else null
+        val canMarkFinal = auditReport == null || auditReport.isFinalVerified
         val updated = project.copy(
-            status = ProjectStatus.COMPLETED,
-            completedAt = project.completedAt ?: System.currentTimeMillis(),
+            status = if (canMarkFinal) ProjectStatus.COMPLETED else ProjectStatus.IN_PROGRESS,
+            completedAt = if (canMarkFinal) (project.completedAt ?: System.currentTimeMillis()) else null,
             lastStep = WorkflowStep.EXPORT
         )
+        if (!canMarkFinal) {
+            val failedCount = auditReport?.failedChecks?.size ?: 1
+            emitToast(
+                if (settings.value.languageCode == "ur") {
+                    "تصحیح درکار: $failedCount آڈٹ چیک فیل ہیں — فائل فائنل مارک نہیں کی گئی۔"
+                } else {
+                    "Not marked Final: $failedCount accuracy check(s) failed — review details on Export screen."
+                }
+            )
+        }
         _activeProject.value = updated
         val currentCfg = _exportConfig.value
         val isNewProject = lastExportProjectId != project.id
@@ -1495,7 +1724,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                 formats = project.outputFormats.ifEmpty { setOf(OutputFormat.PDF, OutputFormat.EXCEL) }
             )
         }
-        _showExportSetupDialog.value = true
+        _showExportSetupDialog.value = false
         viewModelScope.launch {
             repo.upsertProject(updated)
             _workflowStep.value = WorkflowStep.EXPORT
@@ -1543,8 +1772,29 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                     )
                 }
                 _exportedFiles.value = files
+                val exportAudit = withContext(Dispatchers.Default) {
+                    com.example.workers.AccuracyAudit.run(
+                        output = out,
+                        project = project,
+                        activeChanges = _activeChanges.value.filter { !it.reverted },
+                        exportedFiles = files,
+                        exportConfig = cfg
+                    )
+                }
+                _pipelineOutput.value = out.copy(accuracyReport = exportAudit)
+                val updatedStatusProject = project.copy(
+                    status = if (exportAudit.isFinalVerified) ProjectStatus.COMPLETED else ProjectStatus.IN_PROGRESS,
+                    completedAt = if (exportAudit.isFinalVerified) (project.completedAt ?: System.currentTimeMillis()) else null,
+                    outputFormats = cfg.formats.ifEmpty { project.outputFormats }
+                )
+                _activeProject.value = updatedStatusProject
+                repo.upsertProject(updatedStatusProject)
                 val modeText = if (cfg.mode == ExportMode.SEPARATE_BY_STEP) "separate step files" else "combined package"
-                emitToast("Generated ${files.size} file(s) ($modeText).")
+                if (exportAudit.isFinalVerified) {
+                    emitToast("Verified & generated ${files.size} final file(s) ($modeText).")
+                } else {
+                    emitToast("Generated ${files.size} file(s), NOT marked Final: ${exportAudit.failedChecks.size} accuracy check(s) failed.")
+                }
             } catch (e: Exception) {
                 reportError("Export Engine", e.message ?: "Failed to create export files.", "Check available phone storage and selected output formats.")
             } finally {

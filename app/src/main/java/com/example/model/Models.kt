@@ -270,7 +270,7 @@ data class ExportConfig(
     val pdfIncludeStats: Boolean = true,
     val pdfIncludeCharts: Boolean = true,
     val pdfIncludeForecast: Boolean = true,
-    val pdfIncludeMl: Boolean = true,
+    val pdfIncludeMl: Boolean = false,
     val pdfIncludeDataTable: Boolean = true,
     val pdfIncludeChangeLog: Boolean = false
 ) {
@@ -283,6 +283,65 @@ data class ExportConfig(
             !pdfIncludeForecast &&
             !pdfIncludeMl &&
             !pdfIncludeChangeLog
+
+    val isDashboardOnly: Boolean
+        get() = pdfIncludeDashboard &&
+            !pdfIncludeDataTable &&
+            !pdfIncludeNarrative
+
+    val isSummaryOnly: Boolean
+        get() = pdfIncludeNarrative &&
+            !pdfIncludeDataTable &&
+            !pdfIncludeDashboard
+
+    val isAllThreeCore: Boolean
+        get() = pdfIncludeDataTable && pdfIncludeNarrative && pdfIncludeDashboard
+
+    companion object {
+        fun presetAllThree(base: ExportConfig): ExportConfig = base.copy(
+            pdfIncludeDataTable = true,
+            pdfIncludeNarrative = true,
+            pdfIncludeDashboard = true,
+            pdfIncludeStats = true,
+            pdfIncludeCharts = true,
+            pdfIncludeForecast = true,
+            pdfIncludeMl = false,
+            pdfIncludeChangeLog = false
+        )
+
+        fun presetDataOnly(base: ExportConfig): ExportConfig = base.copy(
+            pdfIncludeDataTable = true,
+            pdfIncludeNarrative = false,
+            pdfIncludeDashboard = false,
+            pdfIncludeStats = false,
+            pdfIncludeCharts = false,
+            pdfIncludeForecast = false,
+            pdfIncludeMl = false,
+            pdfIncludeChangeLog = false
+        )
+
+        fun presetDashboardOnly(base: ExportConfig): ExportConfig = base.copy(
+            pdfIncludeDataTable = false,
+            pdfIncludeNarrative = false,
+            pdfIncludeDashboard = true,
+            pdfIncludeStats = false,
+            pdfIncludeCharts = true,
+            pdfIncludeForecast = false,
+            pdfIncludeMl = false,
+            pdfIncludeChangeLog = false
+        )
+
+        fun presetSummaryOnly(base: ExportConfig): ExportConfig = base.copy(
+            pdfIncludeDataTable = false,
+            pdfIncludeNarrative = true,
+            pdfIncludeDashboard = false,
+            pdfIncludeStats = true,
+            pdfIncludeCharts = false,
+            pdfIncludeForecast = false,
+            pdfIncludeMl = false,
+            pdfIncludeChangeLog = false
+        )
+    }
 }
 
 data class ExportedFileInfo(
@@ -327,7 +386,11 @@ data class WorkerProgressItem(
     val qaApproved: Boolean? = null,
     val qaScore: Int? = null,
     val qaCheckedBy: String = "",
-    val qaFixesApplied: List<String> = emptyList()
+    val qaFixesApplied: List<String> = emptyList(),
+    val changesCount: Int = 0,
+    val rowsBefore: Int = 0,
+    val rowsAfter: Int = 0,
+    val warningsCount: Int = 0
 )
 
 enum class WorkerExecState { PENDING, RUNNING, VERIFYING, DONE, SKIPPED, FAILED }
@@ -384,5 +447,6 @@ data class PipelineOutput(
     val mlReport: MlLabReport? = null,
     val stepQaResults: List<com.example.ai.StepQaResult> = emptyList(),
     val finalQaReport: com.example.ai.FinalQaReport? = null,
-    val stepFrames: Map<WorkerName, DataFrame> = emptyMap()
+    val stepFrames: Map<WorkerName, DataFrame> = emptyMap(),
+    val accuracyReport: com.example.workers.AccuracyAuditReport? = null
 )

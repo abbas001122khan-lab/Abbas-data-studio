@@ -706,7 +706,7 @@ object CheckWorker {
         for (row in input.rows) {
             if (row.size != expectedCols) unevenRows++
             for (cell in row) {
-                if (cell.equals("NaN", true) || cell.equals("Infinity", true) || cell.equals("-Infinity", true)) {
+                if (ProblemFixer.isFormulaErrorToken(cell)) {
                     nanCount++
                 }
             }
@@ -720,9 +720,9 @@ object CheckWorker {
                 DataWarning(
                     worker = WorkerName.CHECK,
                     severity = WarningSeverity.HIGH,
-                    message = "Detected $nanCount NaN/Infinity value(s) in output table.",
+                    message = "Detected $nanCount Excel error / NaN token(s) in output table.",
                     fixable = true,
-                    fixKey = "fix_nan"
+                    fixKey = "clear_formula_errors"
                 )
             )
         }

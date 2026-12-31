@@ -133,10 +133,10 @@ fun AiAssistantSheet(
                             )
                             Surface(
                                 shape = RoundedCornerShape(999.dp),
-                                color = if (isOnline) StudioTheme.colors.successContainer else androidx.compose.ui.graphics.Color(0xFFFEF3C7),
+                                color = if (isOnline) StudioTheme.colors.successContainer else StudioTheme.colors.warningContainer,
                                 border = BorderStroke(
                                     1.dp,
-                                    if (isOnline) StudioTheme.colors.success.copy(alpha = 0.35f) else androidx.compose.ui.graphics.Color(0xFFF59E0B).copy(alpha = 0.45f)
+                                    (if (isOnline) StudioTheme.colors.success else StudioTheme.colors.warning).copy(alpha = 0.4f)
                                 ),
                                 modifier = Modifier.testTag("assistant_network_status_pill")
                             ) {
@@ -148,7 +148,7 @@ fun AiAssistantSheet(
                                     Icon(
                                         if (isOnline) Icons.Outlined.CloudDone else Icons.Outlined.CloudOff,
                                         contentDescription = null,
-                                        tint = if (isOnline) StudioTheme.colors.success else androidx.compose.ui.graphics.Color(0xFFB45309),
+                                        tint = if (isOnline) StudioTheme.colors.success else StudioTheme.colors.warning,
                                         modifier = Modifier.size(12.dp)
                                     )
                                     Text(
@@ -158,7 +158,7 @@ fun AiAssistantSheet(
                                             if (isUrdu) "آف لائن" else "Offline"
                                         },
                                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                        color = if (isOnline) StudioTheme.colors.success else androidx.compose.ui.graphics.Color(0xFF92400E)
+                                        color = if (isOnline) StudioTheme.colors.success else MaterialTheme.colorScheme.onTertiaryContainer
                                     )
                                 }
                             }
@@ -170,7 +170,7 @@ fun AiAssistantSheet(
                                 if (isUrdu) "آف لائن موڈ: لوکل ڈیٹا اور ML ٹولز فعال ہیں" else "No internet - running local offline data & ML tools"
                             },
                             style = MaterialTheme.typography.labelSmall,
-                            color = if (isOnline) StudioTheme.colors.success else androidx.compose.ui.graphics.Color(0xFFB45309)
+                            color = if (isOnline) StudioTheme.colors.success else StudioTheme.colors.warning
                         )
                     }
                 }

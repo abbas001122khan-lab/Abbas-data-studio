@@ -5,9 +5,14 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.material.icons.Icons
@@ -19,29 +24,39 @@ import androidx.compose.material.icons.outlined.AttachMoney
 import androidx.compose.material.icons.outlined.FolderCopy
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.ai.configureAppCheck
 import com.example.i18n.AppLanguage
 import com.example.model.WorkflowStep
+import com.example.ui.components.StudioResponsiveContainer
+import com.example.ui.components.StudioWindowSize
+import com.example.ui.components.classifyWindowWidth
 import com.example.ui.screens.AiAssistantSheet
 import com.example.ui.screens.CustomizationScreen
 import com.example.ui.screens.EarningsScreen
@@ -124,27 +139,115 @@ private fun AbbasDataStudioRoot(vm: StudioViewModel) {
             return@AbbasDataStudioTheme
         }
 
-        val showBottomBar = workflowStep == WorkflowStep.NONE
+        val showMainNav = workflowStep == WorkflowStep.NONE
 
-        Scaffold(
-            contentWindowInsets = WindowInsets.safeDrawing,
-            containerColor = MaterialTheme.colorScheme.background,
-            snackbarHost = { SnackbarHost(snackbarHostState) },
-            bottomBar = {
-                if (showBottomBar) {
-                    val navColors = NavigationBarItemDefaults.colors(
-                        selectedIconColor = MaterialTheme.colorScheme.primary,
-                        selectedTextColor = MaterialTheme.colorScheme.primary,
-                        indicatorColor = MaterialTheme.colorScheme.primaryContainer,
-                        unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                        unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Column {
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                        NavigationBar(
-                            containerColor = MaterialTheme.colorScheme.surface
+        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+            val useRail = classifyWindowWidth(maxWidth) != StudioWindowSize.COMPACT
+
+            Scaffold(
+                contentWindowInsets = WindowInsets.safeDrawing,
+                containerColor = MaterialTheme.colorScheme.background,
+                snackbarHost = { SnackbarHost(snackbarHostState) },
+                bottomBar = {
+                    if (showMainNav && !useRail) {
+                        val navColors = NavigationBarItemDefaults.colors(
+                            selectedIconColor = MaterialTheme.colorScheme.primary,
+                            selectedTextColor = MaterialTheme.colorScheme.primary,
+                            indicatorColor = MaterialTheme.colorScheme.primaryContainer,
+                            unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Column {
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                            NavigationBar(
+                                containerColor = MaterialTheme.colorScheme.surface
+                            ) {
+                                NavigationBarItem(
+                                    selected = activeTab == MainTab.HOME,
+                                    onClick = { vm.selectTab(MainTab.HOME) },
+                                    icon = {
+                                        Icon(
+                                            if (activeTab == MainTab.HOME) Icons.Filled.Home else Icons.Outlined.Home,
+                                            contentDescription = strings.navHome
+                                        )
+                                    },
+                                    label = { Text(strings.navHome) },
+                                    colors = navColors,
+                                    modifier = Modifier.testTag("nav_home")
+                                )
+                                NavigationBarItem(
+                                    selected = activeTab == MainTab.PROJECTS,
+                                    onClick = { vm.selectTab(MainTab.PROJECTS) },
+                                    icon = {
+                                        Icon(
+                                            if (activeTab == MainTab.PROJECTS) Icons.Filled.FolderCopy else Icons.Outlined.FolderCopy,
+                                            contentDescription = strings.navProjects
+                                        )
+                                    },
+                                    label = { Text(strings.navProjects) },
+                                    colors = navColors,
+                                    modifier = Modifier.testTag("nav_projects")
+                                )
+                                NavigationBarItem(
+                                    selected = activeTab == MainTab.EARNINGS,
+                                    onClick = { vm.selectTab(MainTab.EARNINGS) },
+                                    icon = {
+                                        Icon(
+                                            if (activeTab == MainTab.EARNINGS) Icons.Filled.AttachMoney else Icons.Outlined.AttachMoney,
+                                            contentDescription = strings.navEarnings
+                                        )
+                                    },
+                                    label = { Text(strings.navEarnings) },
+                                    colors = navColors,
+                                    modifier = Modifier.testTag("nav_earnings")
+                                )
+                                NavigationBarItem(
+                                    selected = activeTab == MainTab.SETTINGS,
+                                    onClick = { vm.selectTab(MainTab.SETTINGS) },
+                                    icon = {
+                                        Icon(
+                                            if (activeTab == MainTab.SETTINGS) Icons.Filled.Settings else Icons.Outlined.Settings,
+                                            contentDescription = strings.navSettings
+                                        )
+                                    },
+                                    label = { Text(strings.navSettings) },
+                                    colors = navColors,
+                                    modifier = Modifier.testTag("nav_settings")
+                                )
+                            }
+                        }
+                    }
+                }
+            ) { innerPadding ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(innerPadding)
+                ) {
+                    if (showMainNav && useRail) {
+                        val railColors = NavigationRailItemDefaults.colors(
+                            selectedIconColor = MaterialTheme.colorScheme.primary,
+                            selectedTextColor = MaterialTheme.colorScheme.primary,
+                            indicatorColor = MaterialTheme.colorScheme.primaryContainer,
+                            unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        NavigationRail(
+                            containerColor = MaterialTheme.colorScheme.surface,
+                            header = {
+                                Spacer(Modifier.height(8.dp))
+                                FloatingActionButton(
+                                    onClick = vm::startNewProject,
+                                    containerColor = MaterialTheme.colorScheme.primary,
+                                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                                    modifier = Modifier.testTag("rail_new_project")
+                                ) {
+                                    Icon(Icons.Rounded.Add, contentDescription = strings.newProject)
+                                }
+                                Spacer(Modifier.height(8.dp))
+                            }
                         ) {
-                            NavigationBarItem(
+                            NavigationRailItem(
                                 selected = activeTab == MainTab.HOME,
                                 onClick = { vm.selectTab(MainTab.HOME) },
                                 icon = {
@@ -154,10 +257,10 @@ private fun AbbasDataStudioRoot(vm: StudioViewModel) {
                                     )
                                 },
                                 label = { Text(strings.navHome) },
-                                colors = navColors,
+                                colors = railColors,
                                 modifier = Modifier.testTag("nav_home")
                             )
-                            NavigationBarItem(
+                            NavigationRailItem(
                                 selected = activeTab == MainTab.PROJECTS,
                                 onClick = { vm.selectTab(MainTab.PROJECTS) },
                                 icon = {
@@ -167,10 +270,10 @@ private fun AbbasDataStudioRoot(vm: StudioViewModel) {
                                     )
                                 },
                                 label = { Text(strings.navProjects) },
-                                colors = navColors,
+                                colors = railColors,
                                 modifier = Modifier.testTag("nav_projects")
                             )
-                            NavigationBarItem(
+                            NavigationRailItem(
                                 selected = activeTab == MainTab.EARNINGS,
                                 onClick = { vm.selectTab(MainTab.EARNINGS) },
                                 icon = {
@@ -180,10 +283,10 @@ private fun AbbasDataStudioRoot(vm: StudioViewModel) {
                                     )
                                 },
                                 label = { Text(strings.navEarnings) },
-                                colors = navColors,
+                                colors = railColors,
                                 modifier = Modifier.testTag("nav_earnings")
                             )
-                            NavigationBarItem(
+                            NavigationRailItem(
                                 selected = activeTab == MainTab.SETTINGS,
                                 onClick = { vm.selectTab(MainTab.SETTINGS) },
                                 icon = {
@@ -193,20 +296,20 @@ private fun AbbasDataStudioRoot(vm: StudioViewModel) {
                                     )
                                 },
                                 label = { Text(strings.navSettings) },
-                                colors = navColors,
+                                colors = railColors,
                                 modifier = Modifier.testTag("nav_settings")
                             )
                         }
+                        VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     }
-                }
-            }
-        ) { innerPadding ->
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(innerPadding)
-            ) {
-                when (workflowStep) {
+
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                    ) {
+                        StudioResponsiveContainer(maxContentWidth = 1280.dp) { _, _ ->
+                            when (workflowStep) {
                     WorkflowStep.NEW_CLIENT,
                     WorkflowStep.NEW_UPLOAD,
                     WorkflowStep.NEW_SUMMARY,
@@ -381,6 +484,9 @@ private fun AbbasDataStudioRoot(vm: StudioViewModel) {
                                 onDeletePrompt = vm::deletePrompt,
                                 onClearErrorLogs = vm::clearErrorLogs
                             )
+                        }
+                    }
+                }
                         }
                     }
                 }

@@ -5,13 +5,16 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AccountBalanceWallet
 import androidx.compose.material.icons.outlined.CalendarMonth
@@ -42,6 +45,8 @@ import com.example.ui.components.EarningsTrendChart
 import com.example.ui.components.StatusPill
 import com.example.ui.components.StudioCard
 import com.example.ui.components.StudioMetricTile
+import com.example.ui.components.StudioResponsiveContainer
+import com.example.ui.components.StudioWindowSize
 import com.example.ui.theme.StudioTheme
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -108,107 +113,225 @@ fun EarningsScreen(
         }
     }
 
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        item {
-            Text(text = strings.earningsTitle, style = MaterialTheme.typography.headlineMedium)
-        }
-
-        // Unified KPI 2x2 grid
-        item {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    StudioMetricTile(
-                        label = strings.totalEarned,
-                        value = "$${String.format("%.0f", totalEarned)}",
-                        accent = StudioTheme.colors.success,
-                        icon = Icons.Outlined.AccountBalanceWallet,
-                        modifier = Modifier.weight(1f)
-                    )
-                    StudioMetricTile(
-                        label = strings.thisMonth,
-                        value = "$${String.format("%.0f", thisMonthEarned)}",
-                        accent = MaterialTheme.colorScheme.primary,
-                        icon = Icons.Outlined.CalendarMonth,
-                        modifier = Modifier.weight(1f)
-                    )
+    StudioResponsiveContainer(maxContentWidth = 1280.dp) { windowSize, _ ->
+        if (windowSize == StudioWindowSize.EXPANDED) {
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 24.dp, vertical = 18.dp),
+                horizontalArrangement = Arrangement.spacedBy(20.dp)
+            ) {
+                Column(
+                    modifier = Modifier
+                        .weight(0.45f)
+                        .fillMaxHeight()
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Text(text = strings.earningsTitle, style = MaterialTheme.typography.headlineMedium)
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        StudioMetricTile(
+                            label = strings.totalEarned,
+                            value = "$${String.format("%.0f", totalEarned)}",
+                            accent = StudioTheme.colors.success,
+                            icon = Icons.Outlined.AccountBalanceWallet,
+                            modifier = Modifier.weight(1f)
+                        )
+                        StudioMetricTile(
+                            label = strings.thisMonth,
+                            value = "$${String.format("%.0f", thisMonthEarned)}",
+                            accent = MaterialTheme.colorScheme.primary,
+                            icon = Icons.Outlined.CalendarMonth,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        StudioMetricTile(
+                            label = strings.completedOrders,
+                            value = completedCount.toString(),
+                            accent = MaterialTheme.colorScheme.secondary,
+                            icon = Icons.Outlined.CheckCircle,
+                            modifier = Modifier.weight(1f)
+                        )
+                        StudioMetricTile(
+                            label = strings.pendingPayments,
+                            value = "$${String.format("%.0f", pendingAmount)}",
+                            accent = StudioTheme.colors.warning,
+                            icon = Icons.Outlined.Schedule,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    EarningsTrendChart(points = last6Months)
                 }
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    StudioMetricTile(
-                        label = strings.completedOrders,
-                        value = completedCount.toString(),
-                        accent = MaterialTheme.colorScheme.secondary,
-                        icon = Icons.Outlined.CheckCircle,
-                        modifier = Modifier.weight(1f)
-                    )
-                    StudioMetricTile(
-                        label = strings.pendingPayments,
-                        value = "$${String.format("%.0f", pendingAmount)}",
-                        accent = StudioTheme.colors.warning,
-                        icon = Icons.Outlined.Schedule,
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-            }
-        }
 
-        item {
-            EarningsTrendChart(points = last6Months)
-        }
-
-        item {
-            Text(
-                text = strings.perProjectEarnings,
-                style = MaterialTheme.typography.titleMedium,
-                modifier = Modifier.padding(top = 6.dp)
-            )
-        }
-
-        if (projects.isEmpty()) {
-            item {
-                StudioCard {
-                    Text(
-                        "Add a project to start tracking Fiverr earnings and monthly trends.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                LazyColumn(
+                    modifier = Modifier
+                        .weight(0.55f)
+                        .fillMaxHeight(),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    contentPadding = PaddingValues(bottom = 24.dp)
+                ) {
+                    item {
+                        Text(
+                            text = strings.perProjectEarnings,
+                            style = MaterialTheme.typography.titleMedium,
+                            modifier = Modifier.padding(bottom = 4.dp)
+                        )
+                    }
+                    if (projects.isEmpty()) {
+                        item {
+                            StudioCard {
+                                Text(
+                                    "Add a project to start tracking Fiverr earnings and monthly trends.",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    } else {
+                        items(projects, key = { it.id }) { p ->
+                            StudioCard(
+                                onClick = {
+                                    editingProject = p
+                                    editedText = if (p.amountUsd == 0.0) "" else String.format(Locale.ROOT, "%.0f", p.amountUsd)
+                                },
+                                contentPadding = PaddingValues(14.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(p.clientName, style = MaterialTheme.typography.titleMedium)
+                                        Spacer(Modifier.height(4.dp))
+                                        StatusPill(p.status)
+                                    }
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Text(
+                                            text = "$${String.format("%.0f", p.amountUsd)}",
+                                            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                                            color = StudioTheme.colors.success
+                                        )
+                                        IconButton(
+                                            onClick = {
+                                                editingProject = p
+                                                editedText = String.format(Locale.ROOT, "%.0f", p.amountUsd)
+                                            }
+                                        ) {
+                                            Icon(Icons.Outlined.Edit, contentDescription = strings.editAmountTitle)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             }
         } else {
-            items(projects, key = { it.id }) { p ->
-                StudioCard(
-                    onClick = {
-                        editingProject = p
-                        editedText = if (p.amountUsd == 0.0) "" else String.format(Locale.ROOT, "%.0f", p.amountUsd)
-                    },
-                    contentPadding = PaddingValues(14.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(p.clientName, style = MaterialTheme.typography.titleMedium)
-                            Spacer(Modifier.height(4.dp))
-                            StatusPill(p.status)
-                        }
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                text = "$${String.format("%.0f", p.amountUsd)}",
-                                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                                color = StudioTheme.colors.success
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                item {
+                    Text(text = strings.earningsTitle, style = MaterialTheme.typography.headlineMedium)
+                }
+
+                // Unified KPI 2x2 grid
+                item {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            StudioMetricTile(
+                                label = strings.totalEarned,
+                                value = "$${String.format("%.0f", totalEarned)}",
+                                accent = StudioTheme.colors.success,
+                                icon = Icons.Outlined.AccountBalanceWallet,
+                                modifier = Modifier.weight(1f)
                             )
-                            IconButton(
-                                onClick = {
-                                    editingProject = p
-                                    editedText = String.format(Locale.ROOT, "%.0f", p.amountUsd)
-                                }
+                            StudioMetricTile(
+                                label = strings.thisMonth,
+                                value = "$${String.format("%.0f", thisMonthEarned)}",
+                                accent = MaterialTheme.colorScheme.primary,
+                                icon = Icons.Outlined.CalendarMonth,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            StudioMetricTile(
+                                label = strings.completedOrders,
+                                value = completedCount.toString(),
+                                accent = MaterialTheme.colorScheme.secondary,
+                                icon = Icons.Outlined.CheckCircle,
+                                modifier = Modifier.weight(1f)
+                            )
+                            StudioMetricTile(
+                                label = strings.pendingPayments,
+                                value = "$${String.format("%.0f", pendingAmount)}",
+                                accent = StudioTheme.colors.warning,
+                                icon = Icons.Outlined.Schedule,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+                }
+
+                item {
+                    EarningsTrendChart(points = last6Months)
+                }
+
+                item {
+                    Text(
+                        text = strings.perProjectEarnings,
+                        style = MaterialTheme.typography.titleMedium,
+                        modifier = Modifier.padding(top = 6.dp)
+                    )
+                }
+
+                if (projects.isEmpty()) {
+                    item {
+                        StudioCard {
+                            Text(
+                                "Add a project to start tracking Fiverr earnings and monthly trends.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                } else {
+                    items(projects, key = { it.id }) { p ->
+                        StudioCard(
+                            onClick = {
+                                editingProject = p
+                                editedText = if (p.amountUsd == 0.0) "" else String.format(Locale.ROOT, "%.0f", p.amountUsd)
+                            },
+                            contentPadding = PaddingValues(14.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Icon(Icons.Outlined.Edit, contentDescription = strings.editAmountTitle)
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(p.clientName, style = MaterialTheme.typography.titleMedium)
+                                    Spacer(Modifier.height(4.dp))
+                                    StatusPill(p.status)
+                                }
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(
+                                        text = "$${String.format("%.0f", p.amountUsd)}",
+                                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                                        color = StudioTheme.colors.success
+                                    )
+                                    IconButton(
+                                        onClick = {
+                                            editingProject = p
+                                            editedText = String.format(Locale.ROOT, "%.0f", p.amountUsd)
+                                        }
+                                    ) {
+                                        Icon(Icons.Outlined.Edit, contentDescription = strings.editAmountTitle)
+                                    }
+                                }
                             }
                         }
                     }

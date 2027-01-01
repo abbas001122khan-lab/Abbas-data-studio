@@ -1,0 +1,147 @@
+name: Build Windows EXE
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build-windows-exe:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Prepare Environment & Desktop Resources
+        shell: pwsh
+        run: |
+          if (-not (Test-Path ".env") -and (Test-Path ".env.example")) {
+            Copy-Item ".env.example" ".env"
+          }
+
+      - name: Run Desktop Unit Tests & Collect Runtime JARs
+        run: .\gradlew.bat :desktop:test :desktop:collectAppJars --stacktrace
+
+      - name: Generate Windows Application Icon (.ico)
+        shell: pwsh
+        run: |
+          Add-Type -AssemblyName System.Drawing
+          $srcPath = Resolve-Path "app/src/main/res/mipmap-xxxhdpi/ic_launcher.png"
+          $outIco = "desktop/build/app_icon.ico"
+          New-Item -ItemType Directory -Force -Path "desktop/build" | Out-Null
+
+          $srcImg = [System.Drawing.Image]::FromFile($srcPath)
+          $bmp = New-Object System.Drawing.Bitmap(256, 256)
+          $g = [System.Drawing.Graphics]::FromImage($bmp)
+          $g.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
+          $g.DrawImage($srcImg, 0, 0, 256, 256)
+          $g.Dispose()
+          $srcImg.Dispose()
+
+          $ms = New-Object System.IO.MemoryStream
+          $bmp.Save($ms, [System.Drawing.Imaging.ImageFormat]::Png)
+          $bmp.Dispose()
+          $pngBytes = $ms.ToArray()
+          $ms.Dispose()
+
+          $fs = [System.IO.File]::Open($outIco, [System.IO.FileMode]::Create)
+          $bw = New-Object System.IO.BinaryWriter($fs)
+          $bw.Write([uint16]0)        # reserved
+          $bw.Write([uint16]1)        # type: 1 = icon
+          $bw.Write([uint16]1)        # image count
+          $bw.Write([byte]0)          # width 0 => 256px
+          $bw.Write([byte]0)          # height 0 => 256px
+          $bw.Write([byte]0)          # palette
+          $bw.Write([byte]0)          # reserved
+          $bw.Write([uint16]1)        # planes
+          $bw.Write([uint16]32)       # bpp
+          $bw.Write([uint32]$pngBytes.Length)
+          $bw.Write([uint32]22)       # offset = 6 + 16
+          $bw.Write($pngBytes)
+          $bw.Close()
+          $fs.Close()
+          Write-Host "Generated $outIco"
+
+      - name: Package Portable Windows EXE App-Image
+        shell: pwsh
+        run: |
+          $dest = "desktop/build/jpackage-portable"
+          if (Test-Path $dest) { Remove-Item -Recurse -Force $dest }
+          jpackage `
+            --type app-image `
+            --name "AbbasiDataStudio" `
+            --app-version "1.0.0" `
+            --vendor "Abbasi Data Studio" `
+            --description "Offline Data Cleaning, Accuracy Audit & BI Dashboard Studio" `
+            --input "desktop/build/jpackage-input" `
+            --main-jar "desktop-1.0.0.jar" `
+            --main-class "com.abbas.desktop.DesktopMainKt" `
+            --icon "desktop/build/app_icon.ico" `
+            --dest $dest
+
+          Compress-Archive `
+            -Path "$dest/AbbasiDataStudio/*" `
+            -DestinationPath "desktop/build/AbbasiDataStudio-Windows-Portable.zip" `
+            -Force
+
+      - name: Ensure WiX Toolset & Build Windows Installer (.exe)
+        shell: pwsh
+        run: |
+          $wixPaths = @(
+            "C:\Program Files (x86)\WiX Toolset v3.11\bin",
+            "C:\Program Files (x86)\WiX Toolset v3.14\bin",
+            "C:\Program Files\WiX Toolset v3.11\bin"
+          )
+          $foundWix = $wixPaths | Where-Object { Test-Path (Join-Path $_ "candle.exe") } | Select-Object -First 1
+          if ($foundWix) {
+            $env:PATH = "$foundWix;$env:PATH"
+          } elseif (-not (Get-Command candle.exe -ErrorAction SilentlyContinue)) {
+            choco install wixtoolset -y --no-progress
+            $env:PATH = "C:\Program Files (x86)\WiX Toolset v3.11\bin;$env:PATH"
+          }
+
+          $instDest = "desktop/build/jpackage-installer"
+          if (Test-Path $instDest) { Remove-Item -Recurse -Force $instDest }
+          jpackage `
+            --type exe `
+            --name "AbbasiDataStudio" `
+            --app-version "1.0.0" `
+            --vendor "Abbasi Data Studio" `
+            --description "Offline Data Cleaning, Accuracy Audit & BI Dashboard Studio" `
+            --input "desktop/build/jpackage-input" `
+            --main-jar "desktop-1.0.0.jar" `
+            --main-class "com.abbas.desktop.DesktopMainKt" `
+            --icon "desktop/build/app_icon.ico" `
+            --win-dir-chooser `
+            --win-menu `
+            --win-shortcut `
+            --win-per-user-install `
+            --dest $instDest
+
+      - name: Upload Portable Windows EXE Bundle (.zip)
+        uses: actions/upload-artifact@v4
+        with:
+          name: AbbasiDataStudio-Windows-Portable-EXE
+          path: desktop/build/AbbasiDataStudio-Windows-Portable.zip
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload Windows Installer (.exe)
+        uses: actions/upload-artifact@v4
+        with:
+          name: AbbasiDataStudio-Windows-Installer-EXE
+          path: desktop/build/jpackage-installer/*.exe
+          if-no-files-found: error
+          retention-days: 30

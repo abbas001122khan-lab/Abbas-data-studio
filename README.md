@@ -53,16 +53,46 @@ Output APK path:
 app/build/outputs/apk/debug/app-debug.apk
 ```
 
+### How to Build the Windows `.exe` (Laptop & Desktop Edition)
+
+Abbasi Data Studio includes a dedicated **`:desktop` Windows / JVM module** sharing the exact same verified cleaning, problem-fixer, BI dashboard, and dual-method Accuracy Audit engines, plus responsive **Laptop & Desktop layouts** (`NavigationRail` + two-pane split workbenches) across Android tablets/Chromebooks too.
+
+#### Option 1: GitHub Actions (Automatic `.exe` Build)
+This repository includes a ready-to-run workflow at **`.github/workflows/windows-exe.yml`**:
+1. Push your code to `main` or `master` (or open **GitHub → Actions → Build Windows EXE → Run workflow**).
+2. The `windows-latest` runner compiles & tests `:desktop`, bundles the runtime JARs, generates `app_icon.ico`, and packages **two ready-to-download artifacts** using **JDK 21 `jpackage`**:
+   - **`AbbasiDataStudio-Windows-Installer-EXE`** (`AbbasiDataStudio-1.0.0.exe` — full Windows installer with Start Menu & Desktop shortcut)
+   - **`AbbasiDataStudio-Windows-Portable-EXE`** (`AbbasiDataStudio-Windows-Portable.zip` — unzip and double-click `AbbasiDataStudio.exe`, no Java installation required)
+
+#### Option 2: Build the `.exe` Locally on Windows (JDK 21)
+```powershell
+# 1. Run desktop tests & collect JAR dependencies
+.\gradlew.bat :desktop:test :desktop:collectAppJars
+
+# 2. Run directly during development
+.\gradlew.bat :desktop:run
+
+# 3. Package standalone Windows .exe (no WiX needed for app-image; add WiX v3 for --type exe installer)
+jpackage --type app-image `
+  --name AbbasiDataStudio `
+  --app-version 1.0.0 `
+  --input desktop/build/jpackage-input `
+  --main-jar desktop-1.0.0.jar `
+  --main-class com.abbas.desktop.DesktopMainKt `
+  --dest desktop/build/jpackage-portable
+```
+
 ### Project Configuration Notes
-- **JDK:** Java 21 (Kotlin/AGP 9.1.1, Gradle 9.3.1, `compileSdk` 37, `minSdk` 24, `targetSdk` 37).
-- **Signing:** Debug builds automatically sign with `debug.keystore` (restored from `debug.keystore.base64` on CI).
-- **Firebase AI Logic:** Uses `Firebase.ai` and App Check via `app/google-services.json` (no hardcoded `GEMINI_API_KEY` needed). Optional third-party keys (OpenAI/Claude/DeepSeek) can be entered inside **Settings → Multi-AI API Keys**.
+- **JDK:** Java 21 (Android `:app` AGP 9.1.1 / Gradle 9.3.1, Desktop `:desktop` Kotlin JVM + JDK 21 `jpackage`).
+- **Desktop Screens:** Responsive `1340×860` desktop workbench (`Navigation` sidebar, Drag-and-Drop ingestion, split Review & Accuracy Audit tables, BI Chart Grid, Multi-format Exporter, and Light/Dark + English/Urdu toggle).
+- **Signing (Android):** Debug builds automatically sign with `debug.keystore` (restored from `debug.keystore.base64` on CI).
+- **Firebase AI Logic (Android):** Uses `Firebase.ai` and App Check via `app/google-services.json` (no hardcoded `GEMINI_API_KEY` needed). Optional third-party keys (OpenAI/Claude/DeepSeek) can be entered inside **Settings → Multi-AI API Keys**.
 
 ---
 
 ## اردو رہنما (Urdu Guide)
 
-**عباسی ڈیٹا اسٹوڈیو** ایک جدید اینڈرائیڈ ڈیٹا اسٹوڈیو ایپ ہے جو **Kotlin اور Jetpack Compose** میں بنائی گئی ہے تاکہ کلائنٹ کی پیچیدہ فائلوں کو صاف کر کے مستند سمری، ڈیش بورڈ اور فائنل رپورٹس تیار کی جا سکیں۔
+**عباسی ڈیٹا اسٹوڈیو** اب **اینڈرائیڈ** اور **ونڈوز ڈیسک ٹاپ (`.exe`)** دونوں کے لیے دستیاب ہے — بڑی لیپ ٹاپ/کمپیوٹر اسکرینز (`NavigationRail` اور دو حصوں والی ڈیسک ٹاپ اسکرینز) کے ساتھ۔
 
 ### اہم خصوصیات
 - **7 خودکار مراحل:**
@@ -72,17 +102,19 @@ app/build/outputs/apk/debug/app-debug.apk
   4. **تجزیہ اور شماریات** — **Statistics ورکر ہمیشہ لازمی آن** رہتا ہے، جبکہ غلط دعوے کرنے والا ML لیب بند رہتا ہے۔
   5. **سمری** — کوڈ سے حساب کیے گئے اصل اعداد پر مبنی خلاصہ (بلٹ اِن Gemini AI اور آف لائن بیک اپ کے ساتھ)۔
   6. **ڈیش بورڈ** — حقیقی ڈیٹا سے KPIs اور چارٹس خودکار بنتے ہیں۔ **Upload Template Image** سے کسی بھی ڈیش بورڈ کی تصویر اپ لوڈ کر کے 20 کوڈ شدہ ٹیمپلیٹس یا Gemini AI سے میچ کیا جا سکتا ہے۔
-  7. **فائنل فائلیں** — **Analyzed Data**، **Summary (by Gemini)** اور **Dashboard** کے 3 چیک باکس اور **All 3 / Only Data / Only Dashboard / Only Summary** پری سیٹس کے ساتھ **PDF، Excel، Word اور CSV** ایکسپورٹ۔
+  7. **فائنل فائلیں** — **Analyzed Data**، **Summary (by Gemini)** اور **Dashboard** کے 3 چیک باکس اور **All 3 / Only Data / Only Dashboard / Only Summary** پری سیٹس کے ساتھ **PDF، Excel، Word، CSV اور HTML** ایکسپورٹ۔
 
 - **Accuracy Audit Gate:** تمام جمع دو طریقوں (**BigDecimal** اور **Kahan**) سے چیک ہوتے ہیں، قطاروں اور سمری کے اعداد کا موازنہ ہوتا ہے، اور کسی بھی غلطی پر فائل **Final مارک نہیں** کی جاتی۔
-- **Guided Help (سیٹنگز میں مکمل گائیڈ):** سیٹنگز کے اندر اردو اور انگریزی میں 8 تفصیلی رہنما حصے موجود ہیں۔
+- **Guided Help (سیٹنگز میں مکمل گائیڈ):** سیٹنگز کے اندر اردو اور انگریزی میں تفصیلی رہنما حصے موجود ہیں۔
 
-### GitHub پر APK بنانے کا طریقہ
-1. کوڈ کو `main` یا `master` برانچ پر پش کریں (یا **GitHub → Actions → Build Android APK → Run workflow** چلائیں)۔
-2. ورک فلو خودکار **JDK 21** سیٹ اپ کر کے `debug.keystore` بحال کرے گا، تمام ٹیسٹس (`:app:testDebugUnitTest`) چلائے گا، اور انسٹال کے لیے تیار **`AbbasiDataStudio-APK`** (`app-debug.apk`) بنا دے گا۔
-3. لوکل کمپیوٹر پر APK بنانے کے لیے چلائیں:
+### GitHub پر Windows `.exe` اور Android APK بنانے کا طریقہ
+- **Windows `.exe` بنانے کے لیے:** **GitHub → Actions → Build Windows EXE → Run workflow** چلائیں۔ چند منٹوں میں دو فائلیں تیار ملیں گی:
+  1. **`AbbasiDataStudio-Windows-Installer-EXE`** (`AbbasiDataStudio-1.0.0.exe` انسٹالر)
+  2. **`AbbasiDataStudio-Windows-Portable-EXE`** (پورٹیبل زپ — ان زپ کر کے فوراً `AbbasiDataStudio.exe` چلائیں)
+- **Android APK بنانے کے لیے:** **GitHub → Actions → Build Android APK → Run workflow** چلائیں اور **`AbbasiDataStudio-APK`** (`app-debug.apk`) ڈاؤن لوڈ کریں۔
+- لوکل کمپیوٹر پر ٹیسٹ اور بلڈ کرنے کے لیے:
 ```bash
-./gradlew :app:testDebugUnitTest
-./gradlew :app:assembleDebug
+./gradlew :app:testDebugUnitTest :desktop:test
+./gradlew :app:assembleDebug :desktop:collectAppJars
 ```
-تیار فائل `app/build/outputs/apk/debug/app-debug.apk` پر ملے گی۔
+

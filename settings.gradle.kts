@@ -24,4 +24,4 @@ dependencyResolutionManagement {
 
 rootProject.name = "Abbasi Data Studio"
 
-include(":app")
+include(":app", ":desktop")

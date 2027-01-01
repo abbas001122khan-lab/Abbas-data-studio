@@ -107,11 +107,12 @@ jpackage --type app-image `
 - **Accuracy Audit Gate:** تمام جمع دو طریقوں (**BigDecimal** اور **Kahan**) سے چیک ہوتے ہیں، قطاروں اور سمری کے اعداد کا موازنہ ہوتا ہے، اور کسی بھی غلطی پر فائل **Final مارک نہیں** کی جاتی۔
 - **Guided Help (سیٹنگز میں مکمل گائیڈ):** سیٹنگز کے اندر اردو اور انگریزی میں تفصیلی رہنما حصے موجود ہیں۔
 
-### GitHub پر Windows `.exe` اور Android APK بنانے کا طریقہ
-- **Windows `.exe` بنانے کے لیے:** **GitHub → Actions → Build Windows EXE → Run workflow** چلائیں۔ چند منٹوں میں دو فائلیں تیار ملیں گی:
-  1. **`AbbasiDataStudio-Windows-Installer-EXE`** (`AbbasiDataStudio-1.0.0.exe` انسٹالر)
-  2. **`AbbasiDataStudio-Windows-Portable-EXE`** (پورٹیبل زپ — ان زپ کر کے فوراً `AbbasiDataStudio.exe` چلائیں)
-- **Android APK بنانے کے لیے:** **GitHub → Actions → Build Android APK → Run workflow** چلائیں اور **`AbbasiDataStudio-APK`** (`app-debug.apk`) ڈاؤن لوڈ کریں۔
+### GitHub پر Windows `.exe` ڈاؤن لوڈ کرنے کا طریقہ (اب Push پر صرف `.exe` بنے گا)
+- اب کوڈ GitHub پر پش کرنے پر **APK خودکار نہیں بنتا**؛ صرف **Build Windows EXE** ورک فلو خودکار چلتا ہے (Android APK صرف تب بنے گا جب آپ خود *Manual* چلائیں)۔
+- **GitHub → Actions → Build Windows EXE** کھولیں اور مکمل ہونے پر ڈاؤن لوڈ کریں:
+  1. **`AbbasiDataStudio-Windows-Installer-EXE`** — ڈاؤن لوڈ زپ کو ان زپ کریں، اندر براہِ راست **`AbbasiDataStudio-1.0.0.exe`** ونڈوز انسٹالر ملے گا۔
+  2. **`AbbasiDataStudio-Windows-Portable-EXE`** — ان زپ کر کے فوراً **`AbbasiDataStudio.exe`** چلائیں (بغیر Java انسٹال کیے)۔
+- **Android APK (اختیاری):** صرف ضرورت پڑنے پر **GitHub → Actions → Build Android APK (Manual Only) → Run workflow** خود چلائیں۔
 - لوکل کمپیوٹر پر ٹیسٹ اور بلڈ کرنے کے لیے:
 ```bash
 ./gradlew :app:testDebugUnitTest :desktop:test

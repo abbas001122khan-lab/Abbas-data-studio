@@ -24,4 +24,7 @@ dependencyResolutionManagement {
 
 rootProject.name = "Abbasi Data Studio"
 
-include(":app", ":desktop")
+include(":desktop")
+if (System.getenv("WINDOWS_EXE_ONLY") != "true") {
+    include(":app")
+}

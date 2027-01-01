@@ -2,14 +2,14 @@ name: Build Windows EXE
 
 on:
   push:
-    branches: [ main, master ]
   pull_request:
-    branches: [ main, master ]
   workflow_dispatch:
 
 jobs:
   build-windows-exe:
     runs-on: windows-latest
+    env:
+      WINDOWS_EXE_ONLY: "true"
 
     steps:
       - name: Checkout Repository
@@ -21,18 +21,19 @@ jobs:
           distribution: temurin
           java-version: 21
 
-      - name: Setup Gradle
+      - name: Setup Gradle 9.3.1
         uses: gradle/actions/setup-gradle@v4
-
-      - name: Prepare Environment & Desktop Resources
-        shell: pwsh
-        run: |
-          if (-not (Test-Path ".env") -and (Test-Path ".env.example")) {
-            Copy-Item ".env.example" ".env"
-          }
+        with:
+          gradle-version: '9.3.1'
 
       - name: Run Desktop Unit Tests & Collect Runtime JARs
-        run: .\gradlew.bat :desktop:test :desktop:collectAppJars --stacktrace
+        shell: pwsh
+        run: |
+          if (Test-Path ".\gradlew.bat") {
+            .\gradlew.bat :desktop:test :desktop:collectAppJars --no-configuration-cache --stacktrace
+          } else {
+            gradle :desktop:test :desktop:collectAppJars --no-configuration-cache --stacktrace
+          }
 
       - name: Generate Windows Application Icon (.ico)
         shell: pwsh
@@ -74,7 +75,7 @@ jobs:
           $fs.Close()
           Write-Host "Generated $outIco"
 
-      - name: Package Portable Windows EXE App-Image
+      - name: Package Portable Windows EXE (AbbasiDataStudio.exe)
         shell: pwsh
         run: |
           $dest = "desktop/build/jpackage-portable"
@@ -84,32 +85,37 @@ jobs:
             --name "AbbasiDataStudio" `
             --app-version "1.0.0" `
             --vendor "Abbasi Data Studio" `
-            --description "Offline Data Cleaning, Accuracy Audit & BI Dashboard Studio" `
+            --description "Offline Data Cleaning, Accuracy Audit and BI Dashboard Studio" `
             --input "desktop/build/jpackage-input" `
             --main-jar "desktop-1.0.0.jar" `
             --main-class "com.abbas.desktop.DesktopMainKt" `
             --icon "desktop/build/app_icon.ico" `
             --dest $dest
 
+          if (-not (Test-Path "$dest/AbbasiDataStudio/AbbasiDataStudio.exe")) {
+            throw "AbbasiDataStudio.exe was not generated!"
+          }
           Compress-Archive `
             -Path "$dest/AbbasiDataStudio/*" `
             -DestinationPath "desktop/build/AbbasiDataStudio-Windows-Portable.zip" `
             -Force
 
-      - name: Ensure WiX Toolset & Build Windows Installer (.exe)
+      - name: Install WiX Toolset v3 & Build Windows Setup Installer (.exe)
         shell: pwsh
         run: |
           $wixPaths = @(
-            "C:\Program Files (x86)\WiX Toolset v3.11\bin",
             "C:\Program Files (x86)\WiX Toolset v3.14\bin",
+            "C:\Program Files (x86)\WiX Toolset v3.11\bin",
+            "C:\Program Files\WiX Toolset v3.14\bin",
             "C:\Program Files\WiX Toolset v3.11\bin"
           )
           $foundWix = $wixPaths | Where-Object { Test-Path (Join-Path $_ "candle.exe") } | Select-Object -First 1
           if ($foundWix) {
             $env:PATH = "$foundWix;$env:PATH"
           } elseif (-not (Get-Command candle.exe -ErrorAction SilentlyContinue)) {
-            choco install wixtoolset -y --no-progress
-            $env:PATH = "C:\Program Files (x86)\WiX Toolset v3.11\bin;$env:PATH"
+            choco install wixtoolset --version=3.14.1 -y --no-progress
+            $wixAfter = $wixPaths | Where-Object { Test-Path (Join-Path $_ "candle.exe") } | Select-Object -First 1
+            if ($wixAfter) { $env:PATH = "$wixAfter;$env:PATH" }
           }
 
           $instDest = "desktop/build/jpackage-installer"
@@ -119,7 +125,7 @@ jobs:
             --name "AbbasiDataStudio" `
             --app-version "1.0.0" `
             --vendor "Abbasi Data Studio" `
-            --description "Offline Data Cleaning, Accuracy Audit & BI Dashboard Studio" `
+            --description "Offline Data Cleaning, Accuracy Audit and BI Dashboard Studio" `
             --input "desktop/build/jpackage-input" `
             --main-jar "desktop-1.0.0.jar" `
             --main-class "com.abbas.desktop.DesktopMainKt" `
@@ -130,18 +136,20 @@ jobs:
             --win-per-user-install `
             --dest $instDest
 
-      - name: Upload Portable Windows EXE Bundle (.zip)
-        uses: actions/upload-artifact@v4
-        with:
-          name: AbbasiDataStudio-Windows-Portable-EXE
-          path: desktop/build/AbbasiDataStudio-Windows-Portable.zip
-          if-no-files-found: error
-          retention-days: 30
+          Get-ChildItem "$instDest/*.exe" | ForEach-Object { Write-Host "Built Installer: $($_.FullName)" }
 
       - name: Upload Windows Installer (.exe)
         uses: actions/upload-artifact@v4
         with:
           name: AbbasiDataStudio-Windows-Installer-EXE
           path: desktop/build/jpackage-installer/*.exe
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload Portable Windows EXE Bundle (.zip)
+        uses: actions/upload-artifact@v4
+        with:
+          name: AbbasiDataStudio-Windows-Portable-EXE
+          path: desktop/build/AbbasiDataStudio-Windows-Portable.zip
           if-no-files-found: error
           retention-days: 30

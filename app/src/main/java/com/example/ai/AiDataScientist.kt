@@ -150,15 +150,41 @@ object AiDataScientist {
             }
         }
 
+        val lowerInst = instructions.trim().lowercase(Locale.ROOT)
+        val allowImputeMissing = lowerInst.isNotBlank() && listOf("fill", "impute", "median", "mode", "missing", "blank", "بھر", "خالی").any { it in lowerInst }
+        val allowFlipNegative = lowerInst.isNotBlank() && listOf("negative", "minus", "positive", "abs", "منفی", "مثبت").any { it in lowerInst }
+        val allowReplaceOutliers = lowerInst.isNotBlank() && listOf("outlier", "cap", "replace extreme", "آؤٹ لائیر").any { it in lowerInst }
+
         // Local heuristic diagnostics always catch deterministic structural issues too
         val localIssuesAndFixes = if (customOnlyCommand && cloudPlan != null) {
-            LocalDiagnostics(emptyList(), emptyList(), emptyList(), emptyList())
+            LocalDiagnostics(emptyList(), emptyList(), emptyList(), emptyList(), emptyList())
         } else {
-            runLocalDiagnostics(frame)
+            runLocalDiagnostics(
+                frame = frame,
+                allowImputeMissing = allowImputeMissing,
+                allowFlipNegative = allowFlipNegative,
+                allowReplaceOutliers = allowReplaceOutliers
+            )
+        }
+
+        val guardedCloudFixes = cloudPlan?.fixes.orEmpty().filter { fix ->
+            val colValues = if (fix.column.isNotBlank()) {
+                val idx = frame.columns.indexOfFirst { it.equals(fix.column.trim(), ignoreCase = true) }
+                if (idx >= 0) frame.rows.map { it.getOrNull(idx).orEmpty().trim() } else emptyList()
+            } else emptyList()
+            val isIdCol = fix.column.isNotBlank() && ValueParsers.isIdentifierColumn(fix.column, colValues.take(60))
+            when (fix.action) {
+                FixActionType.FIX_NEGATIVE_ABS -> allowFlipNegative
+                FixActionType.FIX_OUTLIER_MEDIAN -> allowReplaceOutliers
+                FixActionType.FILL_MISSING -> allowImputeMissing && !isIdCol
+                FixActionType.FIX_TYPO_NUMBERS -> !isIdCol
+                FixActionType.STANDARDIZE_VALUE -> !isIdCol
+                else -> true
+            }
         }
 
         val combinedIssues = mergeIssues(cloudPlan?.issues.orEmpty(), localIssuesAndFixes.issues)
-        val combinedFixes = mergeFixes(cloudPlan?.fixes.orEmpty(), localIssuesAndFixes.fixes)
+        val combinedFixes = mergeFixes(guardedCloudFixes, localIssuesAndFixes.fixes)
 
         val exec = applyAutonomousFixes(
             input = frame,
@@ -176,16 +202,20 @@ object AiDataScientist {
             cloudPlan != null && cloudPlan.summaryEn.isNotBlank() ->
                 "${cloudPlan.summaryEn}\nApplied ${exec.changes.size} fix step(s) modifying ${exec.cellsModifiedCount} cell(s)/row(s). Quality: $scoreBefore to $scoreAfter."
             exec.changes.isNotEmpty() ->
-                "AI Data Scientist scanned ${frame.rowCount} rows × ${frame.colCount} columns, found ${combinedIssues.size} issue(s), and automatically fixed ${exec.cellsModifiedCount} cell(s)/row(s). Quality: $scoreBefore to $scoreAfter."
+                "AI Data Scientist scanned ${frame.rowCount} rows × ${frame.colCount} columns, found ${combinedIssues.size} issue(s), and safely fixed ${exec.cellsModifiedCount} cell(s)/row(s). Quality: $scoreBefore to $scoreAfter."
+            combinedIssues.isNotEmpty() ->
+                "AI Data Scientist inspected ${frame.rowCount} rows × ${frame.colCount} columns and flagged ${combinedIssues.size} item(s) for review without altering your numbers."
             else ->
                 "AI Data Scientist inspected ${frame.rowCount} rows × ${frame.colCount} columns. Your dataset looks clean and consistent (Quality: $scoreAfter/100)."
         }
 
         val summaryUr = when {
             cloudPlan != null && cloudPlan.summaryUr.isNotBlank() ->
-                "${cloudPlan.summaryUr}\nکل ${exec.changes.size} اصلاحات کے ذریعے ${exec.cellsModifiedCount} سیلز/قطاریں خودکار درست کی گئیں۔ کوالٹی اسکور: $scoreBefore سے $scoreAfter"
+                "${cloudPlan.summaryUr}\nکل ${exec.changes.size} اصلاحات کے ذریعے ${exec.cellsModifiedCount} سیلز/قطاریں محفوظ طریقے سے درست کی گئیں۔ کوالٹی اسکور: $scoreBefore سے $scoreAfter"
             exec.changes.isNotEmpty() ->
-                "AI ڈیٹا سائنٹسٹ نے ${frame.rowCount} قطاروں اور ${frame.colCount} کالمز کا مکمل جائزہ لیا، ${combinedIssues.size} مسائل پکڑے اور ${exec.cellsModifiedCount} سیلز/قطاریں خودکار درست کر دیں۔ کوالٹی: $scoreBefore سے $scoreAfter"
+                "AI ڈیٹا سائنٹسٹ نے ${frame.rowCount} قطاروں اور ${frame.colCount} کالمز کا جائزہ لیا، ${combinedIssues.size} مسائل پکڑے اور ${exec.cellsModifiedCount} سیلز/قطاریں محفوظ طریقے سے درست کر دیں۔ کوالٹی: $scoreBefore سے $scoreAfter"
+            combinedIssues.isNotEmpty() ->
+                "AI ڈیٹا سائنٹسٹ نے ${frame.rowCount} قطاروں اور ${frame.colCount} کالمز کا جائزہ لیا اور ${combinedIssues.size} احتیاطی مسائل نشان زد کیے (ڈیٹا میں کوئی اندازہ شامل نہیں کیا گیا)۔"
             else ->
                 "AI ڈیٹا سائنٹسٹ نے ${frame.rowCount} قطاروں اور ${frame.colCount} کالمز کا جائزہ لیا — ڈیٹا صاف اور درست ہے (کوالٹی: $scoreAfter/100)۔"
         }
@@ -212,17 +242,29 @@ object AiDataScientist {
             addAll(exec.logs)
         }
 
-        val warnings = combinedIssues
-            .filter { it.severity == "HIGH" && exec.changes.isEmpty() }
-            .take(4)
-            .map {
-                DataWarning(
-                    worker = WorkerName.CHECK,
-                    severity = WarningSeverity.HIGH,
-                    message = "[AI Data Scientist] ${if (isUrdu) it.issueUr.ifBlank { it.issueEn } else it.issueEn}",
-                    fixable = false
-                )
+        val appliedCols = exec.changes.map { it.after + it.descriptionEn }.joinToString("|").lowercase(Locale.ROOT)
+        val unappliedWarnings = localIssuesAndFixes.reviewWarnings.filterNot { w ->
+            val keyCol = w.fixKey.substringAfter(':', "").lowercase(Locale.ROOT)
+            when {
+                w.fixKey.startsWith("fill_") && allowImputeMissing -> keyCol.isNotEmpty() && keyCol in appliedCols
+                w.fixKey.startsWith("abs_neg:") && allowFlipNegative -> keyCol.isNotEmpty() && keyCol in appliedCols
+                else -> false
             }
+        }
+        val extraHighWarnings = if (exec.changes.isEmpty()) {
+            combinedIssues
+                .filter { it.severity == "HIGH" }
+                .take(4)
+                .map {
+                    DataWarning(
+                        worker = WorkerName.CHECK,
+                        severity = WarningSeverity.HIGH,
+                        message = "[AI Data Scientist] ${if (isUrdu) it.issueUr.ifBlank { it.issueEn } else it.issueEn}",
+                        fixable = false
+                    )
+                }
+        } else emptyList()
+        val warnings = (unappliedWarnings + extraHighWarnings).distinctBy { it.message }.take(8)
 
         return DataScientistExecutionResult(
             updatedFrame = exec.updatedFrame,
@@ -631,13 +673,20 @@ object AiDataScientist {
     private data class LocalDiagnostics(
         val issues: List<DetectedDataIssue>,
         val fixes: List<AutonomousFixAction>,
+        val reviewWarnings: List<DataWarning>,
         val insightsEn: List<String>,
         val insightsUr: List<String>
     )
 
-    private fun runLocalDiagnostics(frame: DataFrame): LocalDiagnostics {
+    private fun runLocalDiagnostics(
+        frame: DataFrame,
+        allowImputeMissing: Boolean = false,
+        allowFlipNegative: Boolean = false,
+        allowReplaceOutliers: Boolean = false
+    ): LocalDiagnostics {
         val issues = mutableListOf<DetectedDataIssue>()
         val fixes = mutableListOf<AutonomousFixAction>()
+        val reviewWarnings = mutableListOf<DataWarning>()
         val insightsEn = mutableListOf<String>()
         val insightsUr = mutableListOf<String>()
 
@@ -694,56 +743,75 @@ object AiDataScientist {
             fixes.add(AutonomousFixAction(FixActionType.DROP_DUPLICATE_ROWS, reasonEn = "Deduplicate identical rows"))
         }
 
-        // 4. Per-column analysis: numeric typos, missing values, impossible negatives, fuzzy spelling variants, outliers
-        val negativeAllowedHints = listOf("profit", "loss", "delta", "change", "diff", "balance", "growth", "temp", "return", "variance")
+        // 4. Per-column analysis: OCR numeric typos, missing values (flagged unless approved), negatives (flagged), category typos, outliers (flagged)
+        val negativeAllowedHints = listOf("profit", "loss", "delta", "change", "diff", "balance", "growth", "temp", "return", "variance", "net", "margin", "discount")
+        val skipFuzzyNameHints = listOf("email", "mail", "url", "link", "http", "phone", "mobile", "address", "date", "time", "name", "customer", "client", "employee", "student")
+
         frame.columns.forEachIndexed { cIdx, colName ->
             val colValues = frame.rows.map { it.getOrNull(cIdx).orEmpty().trim() }
             val nonMissing = colValues.filter { !isMissingToken(it) }
             val missingCount = colValues.size - nonMissing.size
             if (nonMissing.isEmpty()) return@forEachIndexed
 
-            // Numeric typo repair (e.g., "1,2OO" or "5O0" or "Rs 1200")
-            val typoCount = nonMissing.count { val rep = repairNumericTypo(it); rep != null && rep != it }
-            if (typoCount > 0) {
-                issues.add(
-                    DetectedDataIssue(
-                        severity = "HIGH",
-                        column = colName,
-                        issueEn = "$typoCount malformed number(s) (e.g., letters like O/l inside digits).",
-                        issueUr = "$typoCount غلط فارمیٹ شدہ نمبرز ملے۔",
-                        affectedRows = typoCount
+            val colLower = colName.lowercase(Locale.ROOT)
+            val isIdCol = ValueParsers.isIdentifierColumn(colName, nonMissing.take(60))
+            val isDateCol = nonMissing.count { ValueParsers.parseDateToIso(it) != null } >= (nonMissing.size * 0.6)
+            val numericVals = nonMissing.mapNotNull { ValueParsers.parseNumber(it) }
+            val isNumericCol = !isIdCol && !isDateCol && numericVals.size >= (nonMissing.size * 0.65).coerceAtLeast(1.0)
+
+            // Safe OCR numeric typo repair ONLY on non-identifier columns with substantial numeric content
+            if (!isIdCol && !isDateCol) {
+                val typoCount = nonMissing.count { val rep = repairNumericTypo(it); rep != null && rep != it }
+                val numericIncludingTypos = nonMissing.count { ValueParsers.parseNumber(it) != null || repairNumericTypo(it) != null }
+                if (typoCount > 0 && numericIncludingTypos >= nonMissing.size * 0.5) {
+                    issues.add(
+                        DetectedDataIssue(
+                            severity = "HIGH",
+                            column = colName,
+                            issueEn = "$typoCount malformed number(s) (e.g., letters like O/l inside digits).",
+                            issueUr = "$typoCount غلط فارمیٹ شدہ نمبرز ملے۔",
+                            affectedRows = typoCount
+                        )
                     )
-                )
-                fixes.add(AutonomousFixAction(FixActionType.FIX_TYPO_NUMBERS, column = colName))
+                    fixes.add(AutonomousFixAction(FixActionType.FIX_TYPO_NUMBERS, column = colName))
+                }
             }
 
-            val numericVals = nonMissing.mapNotNull { ValueParsers.parseNumber(it) }
-            val isNumericCol = numericVals.size >= (nonMissing.size * 0.65).coerceAtLeast(1.0)
-
-            // Missing values imputation (only if reasonably small % so we don't distort huge blank blocks blindly)
-            if (missingCount > 0 && missingCount <= (frame.rowCount * 0.4).toInt().coerceAtLeast(1)) {
+            // Missing values: flag safely for review unless user explicitly requested imputation
+            if (missingCount > 0 && !isIdCol && !isDateCol && missingCount <= (frame.rowCount * 0.4).toInt().coerceAtLeast(1)) {
                 val strategy = if (isNumericCol) "MEDIAN" else "MODE"
                 issues.add(
                     DetectedDataIssue(
                         severity = "MEDIUM",
                         column = colName,
-                        issueEn = "$missingCount missing cell(s) in '$colName' (can be filled with $strategy).",
-                        issueUr = "کالم '$colName' میں $missingCount خالی سیلز ہیں ($strategy سے پُر کیا جا سکتا ہے)۔",
+                        issueEn = "$missingCount missing cell(s) in '$colName' (kept honest; tap Fix to fill $strategy).",
+                        issueUr = "کالم '$colName' میں $missingCount خالی سیلز ہیں (حقیقی رکھے گئے؛ چاہیں تو $strategy بھریں)۔",
                         affectedRows = missingCount
                     )
                 )
-                fixes.add(
-                    AutonomousFixAction(
-                        action = FixActionType.FILL_MISSING,
-                        column = colName,
-                        strategy = strategy,
-                        reasonEn = "Impute missing values using $strategy"
+                if (allowImputeMissing) {
+                    fixes.add(
+                        AutonomousFixAction(
+                            action = FixActionType.FILL_MISSING,
+                            column = colName,
+                            strategy = strategy,
+                            reasonEn = "Impute missing values using $strategy as requested"
+                        )
                     )
-                )
+                } else {
+                    reviewWarnings.add(
+                        DataWarning(
+                            worker = WorkerName.CLEANING,
+                            severity = WarningSeverity.MEDIUM,
+                            message = "$missingCount blank cell(s) in '$colName' kept blank (no guessing).",
+                            fixable = true,
+                            fixKey = if (isNumericCol) "fill_median:$colName" else "fill_mode:$colName"
+                        )
+                    )
+                }
             }
 
-            // Impossible negatives in price/qty/sales/amount columns
-            val colLower = colName.lowercase(Locale.ROOT)
+            // Negatives: NEVER blindly flip signs unless user explicitly commands it! Flag clearly for review.
             val allowNegative = negativeAllowedHints.any { colLower.contains(it) }
             if (isNumericCol && !allowNegative && numericVals.isNotEmpty()) {
                 val negCount = numericVals.count { it < 0 }
@@ -752,16 +820,28 @@ object AiDataScientist {
                         DetectedDataIssue(
                             severity = "HIGH",
                             column = colName,
-                            issueEn = "$negCount unexpected negative value(s) in '$colName'.",
-                            issueUr = "کالم '$colName' میں $negCount غیر متوقع منفی قدریں ملیں۔",
+                            issueEn = "$negCount negative value(s) in '$colName' (could be refunds/returns or typos — preserved unless approved).",
+                            issueUr = "کالم '$colName' میں $negCount منفی قدریں ملیں (واپسی/ریفنڈ ہو سکتی ہیں، اس لیے محفوظ رکھی گئیں)۔",
                             affectedRows = negCount
                         )
                     )
-                    fixes.add(AutonomousFixAction(FixActionType.FIX_NEGATIVE_ABS, column = colName))
+                    if (allowFlipNegative) {
+                        fixes.add(AutonomousFixAction(FixActionType.FIX_NEGATIVE_ABS, column = colName))
+                    } else {
+                        reviewWarnings.add(
+                            DataWarning(
+                                worker = WorkerName.CLEANING,
+                                severity = WarningSeverity.HIGH,
+                                message = "$negCount negative value(s) in '$colName' preserved (approve 'Make Positive' only if not refunds).",
+                                fixable = true,
+                                fixKey = "abs_neg:$colName"
+                            )
+                        )
+                    }
                 }
             }
 
-            // Extreme IQR outliers (3× IQR)
+            // Extreme IQR outliers: flag for review, NEVER blindly overwrite real high-value records with median
             if (isNumericCol && numericVals.size >= 10) {
                 val sorted = numericVals.sorted()
                 val q1 = sorted[(sorted.size * 0.25).toInt()]
@@ -776,32 +856,40 @@ object AiDataScientist {
                             DetectedDataIssue(
                                 severity = "MEDIUM",
                                 column = colName,
-                                issueEn = "${outliers.size} extreme statistical outlier(s) detected in '$colName'.",
-                                issueUr = "کالم '$colName' میں ${outliers.size} غیر معمولی آؤٹ لائیر قدریں ملیں۔",
+                                issueEn = "${outliers.size} extreme high/low value(s) detected in '$colName' (preserved for accuracy).",
+                                issueUr = "کالم '$colName' میں ${outliers.size} غیر معمولی قدریں ملیں (درستگی کے لیے محفوظ رکھی گئیں)۔",
                                 affectedRows = outliers.size
                             )
                         )
-                        // Note: keep as insight + automatic fix when clearly corrupted (e.g. >10x median)
                         val med = abs(medianOf(sorted)).coerceAtLeast(1.0)
-                        if (outliers.any { abs(it) > med * 10 }) {
+                        if (allowReplaceOutliers && outliers.any { abs(it) > med * 10 }) {
                             fixes.add(AutonomousFixAction(FixActionType.FIX_OUTLIER_MEDIAN, column = colName))
                         }
                     }
                 }
             }
 
-            // Fuzzy near-duplicate text categories (e.g., "Lahore" vs "Lahor" vs "lahore ")
-            if (!isNumericCol) {
+            // Safe fuzzy category normalization (never touch IDs, dates, emails, names, or alphanumeric codes with digits)
+            val skipFuzzyCol = isIdCol || isDateCol || skipFuzzyNameHints.any { colLower.contains(it) }
+            if (!isNumericCol && !skipFuzzyCol) {
                 val freq = nonMissing.groupingBy { it }.eachCount()
                 if (freq.size in 2..40) {
                     val sortedByFreq = freq.entries.sortedByDescending { it.value }
-                    val canonicals = mutableListOf<String>()
+                    val canonicals = mutableListOf<Pair<String, Int>>()
                     for ((candidate, cnt) in sortedByFreq) {
-                        val match = canonicals.firstOrNull { canon ->
-                            val c1 = canon.lowercase(Locale.ROOT)
-                            val c2 = candidate.lowercase(Locale.ROOT)
-                            c1 == c2 || (c1.length >= 4 && c2.length >= 4 && levenshtein(c1, c2) <= 1)
-                        }
+                        val cLower = candidate.lowercase(Locale.ROOT)
+                        val hasDigits = candidate.any { it.isDigit() }
+                        val match = canonicals.firstOrNull { (canon, canonCnt) ->
+                            val canonLower = canon.lowercase(Locale.ROOT)
+                            when {
+                                canonLower == cLower -> true
+                                hasDigits || canon.any { it.isDigit() } -> false
+                                cLower.length >= 5 && canonLower.length >= 5 &&
+                                    canonCnt >= maxOf(3, cnt * 3) &&
+                                    levenshtein(canonLower, cLower) <= 1 -> true
+                                else -> false
+                            }
+                        }?.first
                         if (match != null && match != candidate) {
                             issues.add(
                                 DetectedDataIssue(
@@ -822,19 +910,19 @@ object AiDataScientist {
                                 )
                             )
                         } else {
-                            canonicals.add(candidate)
+                            canonicals.add(candidate to cnt)
                         }
                     }
                 }
             }
         }
 
-        // Useful statistical insight
+        // Useful statistical insight (sample std dev with n - 1)
         frame.columns.forEachIndexed { cIdx, colName ->
             val vals = frame.rows.mapNotNull { ValueParsers.parseNumber(it.getOrNull(cIdx).orEmpty()) }
             if (vals.size >= 5) {
                 val mean = vals.average()
-                val sd = sqrt(vals.map { (it - mean) * (it - mean) }.average())
+                val sd = sqrt(vals.sumOf { (it - mean) * (it - mean) } / (vals.size - 1))
                 val cv = if (abs(mean) > 1e-6) (sd / abs(mean)) * 100.0 else 0.0
                 if (cv > 75.0 && insightsEn.size < 3) {
                     insightsEn.add("High variability in '$colName' (CV=${String.format(Locale.ROOT, "%.0f%%", cv)}): consider segmenting by top categories.")
@@ -843,7 +931,7 @@ object AiDataScientist {
             }
         }
 
-        return LocalDiagnostics(issues, fixes, insightsEn, insightsUr)
+        return LocalDiagnostics(issues, fixes, reviewWarnings, insightsEn, insightsUr)
     }
 
     // --- Dataset Snapshot & Gemini Prompt ---
@@ -863,15 +951,16 @@ object AiDataScientist {
             val vals = frame.rows.map { it.getOrNull(idx).orEmpty().trim() }
             val missing = vals.count { isMissingToken(it) }
             val nonMissing = vals.filter { !isMissingToken(it) }
-            val freq = nonMissing.groupingBy { it }.eachCount()
-                .entries.sortedByDescending { it.value }
+            val freqMap = nonMissing.groupingBy { it }.eachCount()
+            val distinctCount = freqMap.size
+            val freq = freqMap.entries.sortedByDescending { it.value }
                 .take(12)
                 .joinToString(", ") { "'${it.key}'(${it.value})" }
             val nums = nonMissing.mapNotNull { ValueParsers.parseNumber(it) }
             val numSummary = if (nums.size >= nonMissing.size * 0.6 && nums.isNotEmpty()) {
                 "min=${formatCleanNumber(nums.min())}, median=${formatCleanNumber(medianOf(nums))}, max=${formatCleanNumber(nums.max())}, negatives=${nums.count { it < 0 }}"
             } else "categorical/text"
-            appendLine("  - $col | missing=$missing | unique=${freq.split(",").size} | $numSummary | top=[$freq]")
+            appendLine("  - $col | missing=$missing | unique=$distinctCount | $numSummary | top=[$freq]")
         }
         appendLine("SAMPLE_ROWS (first 25, 0-indexed):")
         appendLine("  HEADER: ${frame.columns.joinToString(" | ")}")
@@ -888,7 +977,7 @@ object AiDataScientist {
         val modeNote = if (customOnlyCommand) {
             "CRITICAL: Execute ONLY the changes requested in CLIENT_INSTRUCTIONS below. Do not apply unrelated edits unless directly needed for that instruction."
         } else {
-            "Inspect the entire dataset like a Senior Data Scientist. Find ALL real errors: inconsistent spelling/abbreviations/case variants (e.g., 'lhr' vs 'Lahore', 'KHI' vs 'Karachi', 'm' vs 'Male'), malformed numbers/typos, impossible negatives, missing values needing MEDIAN/MEAN/MODE/FORWARD_FILL, messy column names (e.g. 'Unnamed: 0', 'col1'), duplicate rows, empty columns, extreme corrupted outliers, and anything asked in CLIENT_INSTRUCTIONS."
+            "Inspect the entire dataset like a Senior Data Scientist. Report issues honestly, and propose ONLY deterministic, verifiable fixes: inconsistent spelling/abbreviations/case variants (e.g., 'lhr' vs 'Lahore', 'KHI' vs 'Karachi'), OCR malformed numbers, messy column names (e.g. 'Unnamed: 0', 'col1'), duplicate rows, and empty columns. NEVER silently flip negative values, overwrite high-value outliers, or invent missing numeric/date/ID values unless explicitly requested in CLIENT_INSTRUCTIONS."
         }
         return """
 You are an autonomous Senior Data Scientist embedded inside a mobile Android data studio app.
@@ -897,19 +986,19 @@ You DO NOT give advice to visit another website. Instead, YOU output a strict JS
 $modeNote
 
 STRICT ACCURACY & INTEGRITY RULES (MANDATORY):
-1. NEVER invent fake numbers, fake zeros, or fabricated values. Never replace blank financial/price/revenue/date/ID cells with "0".
+1. NEVER invent fake numbers, fake zeros, or fabricated values. Never replace blank financial/price/revenue/date/ID cells with "0" or guessed MEDIAN/MODE unless explicitly ordered in CLIENT_INSTRUCTIONS.
 2. Treat Excel/Sheets/LibreOffice formula errors (#ERROR!, #REF!, #DIV/0!, #VALUE!, #NAME?, #N/A, #NUM!, #SPILL!, #CALC!, Err:5xx, NaN, Infinity) as invalid errors to be cleared/flagged — NEVER turned into 0.
-3. Prefer verifiable deterministic repairs: STANDARDIZE_VALUE (typos, casing, abbreviations), TRIM_AND_CLEAN, FIX_TYPO_NUMBERS (OCR O->0, l->1), DROP_DUPLICATE_ROWS, and DROP_EMPTY_COLUMNS.
-4. For uncertain missing values or outliers, either flag them in "issues" for user review or propose MEDIAN/MODE only when statistically appropriate (never guess categorical facts).
+3. NEVER silently flip negative values (`FIX_NEGATIVE_ABS`) or replace valid extreme/high-value transactions (`FIX_OUTLIER_MEDIAN`) unless explicitly ordered in CLIENT_INSTRUCTIONS — report them in "issues" for human review instead!
+4. Prefer verifiable deterministic repairs: STANDARDIZE_VALUE (typos, casing, abbreviations — never merge product codes/numbers or short unrelated words), TRIM_AND_CLEAN, FIX_TYPO_NUMBERS (OCR O->0, l->1 on non-ID numeric columns), DROP_DUPLICATE_ROWS, and DROP_EMPTY_COLUMNS.
 5. In "summaryEn"/"summaryUr" and "insightsEn"/"insightsUr", quote ONLY numbers that actually appear in DATASET SNAPSHOT. Never claim causation or strong ML predictions when sample size is small (< 30 rows).
 6. Never drop valid non-duplicate rows unless explicitly asked in CLIENT_INSTRUCTIONS.
 
 ALLOWED action values for "autonomousFixes":
 - "STANDARDIZE_VALUE" (fields: column, findValue, replaceValue)
-- "FILL_MISSING" (fields: column, strategy="MEDIAN"|"MEAN"|"MODE"|"FORWARD_FILL"|"UNKNOWN", optional replaceValue)
+- "FILL_MISSING" (ONLY when explicitly asked; fields: column, strategy="MEDIAN"|"MEAN"|"MODE"|"FORWARD_FILL"|"UNKNOWN", optional replaceValue)
 - "FIX_TYPO_NUMBERS" (fields: column)
-- "FIX_NEGATIVE_ABS" (fields: column)
-- "FIX_OUTLIER_MEDIAN" (fields: column)
+- "FIX_NEGATIVE_ABS" (ONLY when explicitly asked; fields: column)
+- "FIX_OUTLIER_MEDIAN" (ONLY when explicitly asked; fields: column)
 - "SET_CELL_VALUE" (fields: column, rowIndex (0-based), replaceValue)
 - "RENAME_COLUMN" (fields: column, newColumnName)
 - "TRIM_AND_CLEAN" (fields: optional column)
@@ -1076,8 +1165,7 @@ $snapshot
         values.groupingBy { it }.eachCount().maxByOrNull { it.value }?.key ?: ""
 
     private fun formatCleanNumber(v: Double): String =
-        if (abs(v - Math.rint(v)) < 1e-6) Math.rint(v).toLong().toString()
-        else String.format(Locale.ROOT, "%.2f", v)
+        ValueParsers.formatPlainNumber(v, maxDecimals = 6)
 
     private fun levenshtein(a: String, b: String): Int {
         if (a == b) return 0

@@ -162,9 +162,14 @@ object PdfDashboardRenderer {
             val valP = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = fgMain; textSize = 13.5f; typeface = boldTf }
             val subP = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = fgSub; textSize = 6.9f; typeface = bodyTypeface }
 
-            canvas.drawText(kpi.title.take(18), left + 9f, y + 17f, lblP)
-            canvas.drawText(kpi.value.take(12), left + 9f, y + 37f, valP)
-            canvas.drawText(kpi.subtitle.take(20), left + 9f, y + 51f, subP)
+            val maxKpiValW = (kpiW - 18f).coerceAtLeast(24f)
+            while (valP.textSize > 8.5f && valP.measureText(kpi.value) > maxKpiValW) {
+                valP.textSize -= 0.5f
+            }
+
+            canvas.drawText(kpi.title.take(22), left + 9f, y + 17f, lblP)
+            canvas.drawText(kpi.value, left + 9f, y + 37f, valP)
+            canvas.drawText(kpi.subtitle.take(24), left + 9f, y + 51f, subP)
 
             if (kpi.badgeText.isNotBlank()) {
                 val bCol = if (isHero && isDarkHeroText) parseHex("#14532D")

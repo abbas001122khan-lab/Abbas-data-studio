@@ -40,7 +40,7 @@ data class StyledExcelSheet(
 )
 
 private enum class ColFormatKind {
-    TEXT, INTEGER, DECIMAL, CURRENCY, PERCENT
+    TEXT, PLAIN_INT, INTEGER, DECIMAL, CURRENCY, PERCENT
 }
 
 object XlsxParser {
@@ -239,6 +239,8 @@ object XlsxParser {
      * 23  = Badge Red (Negative / Alert / Weak)
      * 24  = Data Text Bold White (Key / Label column on summary sheets)
      * 25  = Data Text Bold Zebra
+     * 26  = Data Plain Integer White (0 without commas, e.g., Year / Rank)
+     * 27  = Data Plain Integer Zebra (0 without commas)
      */
     private fun buildExecutiveStylesXml(): String = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
@@ -295,7 +297,7 @@ object XlsxParser {
   <cellStyleXfs count="1">
     <xf numFmtId="0" fontId="0" fillId="0" borderId="0"/>
   </cellStyleXfs>
-  <cellXfs count="26">
+  <cellXfs count="28">
     <xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>
     <xf numFmtId="0" fontId="2" fillId="2" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="left" vertical="center" wrapText="1"/></xf>
     <xf numFmtId="0" fontId="2" fillId="3" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="left" vertical="center" wrapText="1"/></xf>
@@ -322,6 +324,8 @@ object XlsxParser {
     <xf numFmtId="0" fontId="1" fillId="0" borderId="1" xfId="0" applyFont="1" applyBorder="1" applyAlignment="1"><alignment horizontal="left" vertical="center"/></xf>
     <xf numFmtId="0" fontId="1" fillId="0" borderId="1" xfId="0" applyFont="1" applyBorder="1" applyAlignment="1"><alignment horizontal="left" vertical="center" wrapText="1"/></xf>
     <xf numFmtId="0" fontId="1" fillId="8" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="left" vertical="center" wrapText="1"/></xf>
+    <xf numFmtId="1" fontId="0" fillId="0" borderId="1" xfId="0" applyNumberFormat="1" applyFont="1" applyBorder="1" applyAlignment="1"><alignment horizontal="right" vertical="center"/></xf>
+    <xf numFmtId="1" fontId="0" fillId="8" borderId="1" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="right" vertical="center"/></xf>
   </cellXfs>
   <dxfs count="2">
     <dxf>
@@ -427,13 +431,18 @@ object XlsxParser {
 
         // Data rows with zebra striping, smart number formats, and highlight badges
         val isCompactSheet = frame.rows.size <= 500
+        val colSums = DoubleArray(frame.columns.size)
+        val colNumCounts = IntArray(frame.columns.size)
+        val colNonEmptyCounts = IntArray(frame.columns.size)
+        val commaNumRegex = Regex("""^-?\$?\s*\d{1,3}(?:,\d{3})*(?:\.\d+)?$""")
+
         for (rIdx in frame.rows.indices) {
             val row = frame.rows[rIdx]
             val excelRow = dataStartRowNum + rIdx
             val isZebra = rIdx % 2 == 1
             out.write("""<row r="$excelRow">""")
             for (cIdx in frame.columns.indices) {
-                val raw = if (cIdx < row.size) row[cIdx] else ""
+                val raw = if (cIdx < row.size) row[cIdx].trim() else ""
                 val kind = colFormats[cIdx]
 
                 // Write empty cells with border/zebra style only on compact sheets to keep 100k+ files lean
@@ -444,23 +453,30 @@ object XlsxParser {
                     }
                     continue
                 }
+                colNonEmptyCounts[cIdx]++
 
-                // Detect numeric value cleanly (handle plain numbers, percent strings, currency prefix)
+                // Detect numeric value cleanly without corrupting leading-zero ID codes ("00123")
                 val parsedPct = if (kind == ColFormatKind.PERCENT && raw.endsWith("%")) {
                     raw.removeSuffix("%").trim().replace(",", "").toDoubleOrNull()?.div(100.0)
                 } else null
+                val hasLeadingCodeZero = com.example.workers.ValueParsers.hasLeadingZeroCode(raw)
                 val cleanNumStr = raw.replace(",", "").removePrefix("$").trim()
-                val directNum = if (parsedPct == null && !raw.startsWith("0") || raw == "0") {
+                val directNum = if (parsedPct == null && !hasLeadingCodeZero) {
                     raw.toDoubleOrNull()
                 } else null
-                val formattedNum = if (directNum == null && parsedPct == null && kind == ColFormatKind.CURRENCY && raw.startsWith("$")) {
+                val commaOrCurrNum = if (directNum == null && parsedPct == null && !hasLeadingCodeZero &&
+                    kind != ColFormatKind.TEXT && commaNumRegex.matches(raw)
+                ) {
                     cleanNumStr.toDoubleOrNull()
                 } else null
 
-                val numericVal = parsedPct ?: directNum ?: formattedNum
+                val numericVal = parsedPct ?: directNum ?: commaOrCurrNum
 
                 if (numericVal != null && numericVal.isFinite() && (kind != ColFormatKind.TEXT || directNum != null)) {
+                    colSums[cIdx] += numericVal
+                    colNumCounts[cIdx]++
                     val styleId = when (kind) {
+                        ColFormatKind.PLAIN_INT -> if (isZebra) 27 else 26
                         ColFormatKind.INTEGER -> if (isZebra) 10 else 9
                         ColFormatKind.DECIMAL -> if (isZebra) 12 else 11
                         ColFormatKind.CURRENCY -> if (isZebra) 14 else 13
@@ -470,8 +486,8 @@ object XlsxParser {
                             if (isIntLike) (if (isZebra) 10 else 9) else (if (isZebra) 12 else 11)
                         }
                     }
-                    val numText = if (parsedPct != null || formattedNum != null) {
-                        String.format(Locale.ROOT, "%.6f", numericVal).trimEnd('0').trimEnd('.').ifEmpty { "0" }
+                    val numText = if (parsedPct != null || commaOrCurrNum != null) {
+                        com.example.workers.ValueParsers.formatPlainNumber(numericVal, maxDecimals = 8)
                     } else raw
                     out.write("""<c r="${colLetters[cIdx]}$excelRow" s="$styleId"><v>$numText</v></c>""")
                 } else {
@@ -490,7 +506,7 @@ object XlsxParser {
             out.write("</row>")
         }
 
-        // Optional Live Excel Totals Row with real =SUM / =AVERAGE / =COUNTA formulas
+        // Optional Live Excel Totals Row with real =SUM / =AVERAGE / =COUNTA formulas + cached <v> values
         val numericColIndices = colFormats.indices.filter {
             colFormats[it] == ColFormatKind.INTEGER ||
                 colFormats[it] == ColFormatKind.DECIMAL ||
@@ -505,43 +521,57 @@ object XlsxParser {
                 val letter = colLetters[cIdx]
                 val colName = frame.columns[cIdx]
                 val kind = colFormats[cIdx]
+                val lowerName = colName.trim().lowercase(Locale.ROOT)
                 val isIdOrYear = com.example.workers.ValueParsers.isIdentifierColumn(colName) ||
-                    colName.trim().lowercase(Locale.ROOT) in setOf("year", "سال")
+                    kind == ColFormatKind.PLAIN_INT ||
+                    lowerName in setOf("year", "سال")
                 val isNonSummable = com.example.workers.ValueParsers.isNonSummableColumn(
                     colName,
                     when (kind) {
                         ColFormatKind.CURRENCY -> com.example.model.ColumnType.CURRENCY
-                        ColFormatKind.INTEGER, ColFormatKind.DECIMAL, ColFormatKind.PERCENT -> com.example.model.ColumnType.NUMBER
+                        ColFormatKind.PLAIN_INT, ColFormatKind.INTEGER, ColFormatKind.DECIMAL, ColFormatKind.PERCENT -> com.example.model.ColumnType.NUMBER
                         ColFormatKind.TEXT -> com.example.model.ColumnType.TEXT
                     }
                 )
+                val isSharePercent = kind == ColFormatKind.PERCENT &&
+                    listOf("share", "weight", "allocation").any { lowerName.contains(it) }
+                val sumCached = com.example.workers.ValueParsers.formatPlainNumber(colSums[cIdx], maxDecimals = 8)
+                val avgCached = com.example.workers.ValueParsers.formatPlainNumber(
+                    if (colNumCounts[cIdx] > 0) colSums[cIdx] / colNumCounts[cIdx] else 0.0,
+                    maxDecimals = 8
+                )
+                val countCached = colNonEmptyCounts[cIdx].toString()
+
                 when {
                     cIdx == 0 && kind == ColFormatKind.TEXT -> {
                         out.write("""<c r="${letter}$totalsRowNum" s="17" t="inlineStr"><is><t>TOTAL / AVG</t></is></c>""")
                     }
                     isIdOrYear -> {
-                        out.write("""<c r="${letter}$totalsRowNum" s="17"><f>COUNTA(${letter}$dataStartRowNum:${letter}$dataEndRowNum)</f></c>""")
+                        out.write("""<c r="${letter}$totalsRowNum" s="17"><f>COUNTA(${letter}$dataStartRowNum:${letter}$dataEndRowNum)</f><v>$countCached</v></c>""")
+                    }
+                    isSharePercent -> {
+                        out.write("""<c r="${letter}$totalsRowNum" s="21"><f>SUM(${letter}$dataStartRowNum:${letter}$dataEndRowNum)</f><v>$sumCached</v></c>""")
                     }
                     kind == ColFormatKind.PERCENT -> {
-                        out.write("""<c r="${letter}$totalsRowNum" s="21"><f>AVERAGE(${letter}$dataStartRowNum:${letter}$dataEndRowNum)</f></c>""")
+                        out.write("""<c r="${letter}$totalsRowNum" s="21"><f>AVERAGE(${letter}$dataStartRowNum:${letter}$dataEndRowNum)</f><v>$avgCached</v></c>""")
                     }
                     isNonSummable && kind == ColFormatKind.CURRENCY -> {
-                        out.write("""<c r="${letter}$totalsRowNum" s="20"><f>AVERAGE(${letter}$dataStartRowNum:${letter}$dataEndRowNum)</f></c>""")
+                        out.write("""<c r="${letter}$totalsRowNum" s="20"><f>AVERAGE(${letter}$dataStartRowNum:${letter}$dataEndRowNum)</f><v>$avgCached</v></c>""")
                     }
                     isNonSummable && (kind == ColFormatKind.DECIMAL || kind == ColFormatKind.INTEGER) -> {
-                        out.write("""<c r="${letter}$totalsRowNum" s="19"><f>AVERAGE(${letter}$dataStartRowNum:${letter}$dataEndRowNum)</f></c>""")
+                        out.write("""<c r="${letter}$totalsRowNum" s="19"><f>AVERAGE(${letter}$dataStartRowNum:${letter}$dataEndRowNum)</f><v>$avgCached</v></c>""")
                     }
                     kind == ColFormatKind.CURRENCY -> {
-                        out.write("""<c r="${letter}$totalsRowNum" s="20"><f>SUM(${letter}$dataStartRowNum:${letter}$dataEndRowNum)</f></c>""")
+                        out.write("""<c r="${letter}$totalsRowNum" s="20"><f>SUM(${letter}$dataStartRowNum:${letter}$dataEndRowNum)</f><v>$sumCached</v></c>""")
                     }
                     kind == ColFormatKind.DECIMAL -> {
-                        out.write("""<c r="${letter}$totalsRowNum" s="19"><f>SUM(${letter}$dataStartRowNum:${letter}$dataEndRowNum)</f></c>""")
+                        out.write("""<c r="${letter}$totalsRowNum" s="19"><f>SUM(${letter}$dataStartRowNum:${letter}$dataEndRowNum)</f><v>$sumCached</v></c>""")
                     }
                     kind == ColFormatKind.INTEGER -> {
-                        out.write("""<c r="${letter}$totalsRowNum" s="18"><f>SUM(${letter}$dataStartRowNum:${letter}$dataEndRowNum)</f></c>""")
+                        out.write("""<c r="${letter}$totalsRowNum" s="18"><f>SUM(${letter}$dataStartRowNum:${letter}$dataEndRowNum)</f><v>$sumCached</v></c>""")
                     }
                     else -> {
-                        out.write("""<c r="${letter}$totalsRowNum" s="17"><f>COUNTA(${letter}$dataStartRowNum:${letter}$dataEndRowNum)</f></c>""")
+                        out.write("""<c r="${letter}$totalsRowNum" s="17"><f>COUNTA(${letter}$dataStartRowNum:${letter}$dataEndRowNum)</f><v>$countCached</v></c>""")
                     }
                 }
             }
@@ -607,9 +637,9 @@ object XlsxParser {
         }
         if (numericCount < nonEmpty.size * 0.75) return ColFormatKind.TEXT
 
-        // Don't format years/ranks as decimals or currency
+        // Don't format years/ranks with thousands-separator commas or currency
         if (listOf("year", "rank", "row", "سال").any { h == it || h.endsWith("_$it") || h.endsWith(" $it") }) {
-            return ColFormatKind.INTEGER
+            return ColFormatKind.PLAIN_INT
         }
         if (currencyHeader || currPrefixCount >= nonEmpty.size * 0.5) return ColFormatKind.CURRENCY
         if (pctHeader && nonEmpty.all { (it.removeSuffix("%").trim().toDoubleOrNull() ?: 999.0) in 0.0..1.0 }) {
@@ -715,6 +745,7 @@ object XlsxParser {
         var event = parser.eventType
         var insideSi = false
         var insideT = false
+        var insideRPh = false
         val sb = StringBuilder()
 
         while (event != XmlPullParser.END_DOCUMENT) {
@@ -723,19 +754,24 @@ object XlsxParser {
                     val tag = parser.name.substringAfterLast(':')
                     if (tag == "si") {
                         insideSi = true
+                        insideRPh = false
                         sb.setLength(0)
-                    } else if (tag == "t" && insideSi) {
+                    } else if (tag == "rPh") {
+                        insideRPh = true
+                    } else if (tag == "t" && insideSi && !insideRPh) {
                         insideT = true
                     }
                 }
                 XmlPullParser.TEXT -> {
-                    if (insideSi && insideT) sb.append(parser.text)
+                    if (insideSi && insideT && !insideRPh) sb.append(parser.text)
                 }
                 XmlPullParser.END_TAG -> {
                     val tag = parser.name.substringAfterLast(':')
                     if (tag == "t") insideT = false
+                    else if (tag == "rPh") insideRPh = false
                     else if (tag == "si") {
                         insideSi = false
+                        insideRPh = false
                         list.add(sb.toString())
                     }
                 }
@@ -748,6 +784,7 @@ object XlsxParser {
     private fun parseDateStyleIndices(bytes: ByteArray): Set<Int> {
         val customDateFmtIds = mutableSetOf<Int>()
         val builtInDateFmtIds = setOf(14, 15, 16, 17, 18, 19, 20, 21, 22, 27, 30, 36, 45, 46, 47, 50, 57)
+        val dateTokenRegex = Regex("(?:yy+|yyyy|dd+|mm+|m/d|d/m)")
         val dateStyleIndices = mutableSetOf<Int>()
         val parser = Xml.newPullParser()
         parser.setFeature(XmlPullParser.FEATURE_PROCESS_NAMESPACES, false)
@@ -765,7 +802,7 @@ object XlsxParser {
                                 .replace(Regex("\"[^\"]*\""), "")
                                 .replace(Regex("\\[[^\\]]*\\]"), "")
                                 .lowercase(Locale.ROOT)
-                            if (id != null && (code.contains('y') || code.contains('d') || code.contains('m')) && !code.contains('#') && !code.contains("0.0")) {
+                            if (id != null && !code.contains('#') && !code.contains('0') && dateTokenRegex.containsMatchIn(code)) {
                                 customDateFmtIds.add(id)
                             }
                         }

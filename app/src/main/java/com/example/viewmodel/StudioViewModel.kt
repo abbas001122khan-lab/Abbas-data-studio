@@ -1501,7 +1501,19 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             if (it.id == changeId) it.copy(reverted = !it.reverted) else it
         }
         _activeChanges.value = updatedList
-        _pipelineOutput.value = _pipelineOutput.value?.copy(changes = updatedList)
+        val curOut = _pipelineOutput.value
+        if (curOut != null) {
+            val audit = _activeProject.value?.let { proj ->
+                com.example.workers.AccuracyAudit.run(
+                    output = curOut,
+                    project = proj,
+                    activeChanges = updatedList.filter { !it.reverted },
+                    exportedFiles = _exportedFiles.value,
+                    exportConfig = _exportConfig.value
+                )
+            }
+            _pipelineOutput.value = curOut.copy(changes = updatedList, accuracyReport = audit ?: curOut.accuracyReport)
+        }
         viewModelScope.launch {
             val target = updatedList.firstOrNull { it.id == changeId } ?: return@launch
             repo.setChangeReverted(changeId, target.reverted)
@@ -1516,12 +1528,37 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         _activeWarnings.value = newWarnings
         _activeChanges.value = newChanges
         _pipelineOutput.value = out.copy(afterFrame = newFrame, changes = newChanges, warnings = newWarnings)
-        val projectId = _activeProject.value?.id ?: return
+        val project = _activeProject.value ?: return
         viewModelScope.launch {
+            val reconstructed = runFastReconstructAnalytics(
+                before = out.beforeFrame,
+                after = newFrame,
+                changes = newChanges,
+                warnings = newWarnings,
+                project = project
+            ).copy(logs = out.logs, stepFrames = out.stepFrames)
+            val audit = com.example.workers.AccuracyAudit.run(
+                output = reconstructed,
+                project = project,
+                activeChanges = newChanges.filter { !it.reverted },
+                exportedFiles = emptyList(),
+                exportConfig = _exportConfig.value
+            )
+            val qualityAfter = ValueParsers.buildDataSummary(newFrame).qualityScore
+            val updatedProj = project.copy(
+                domain = reconstructed.analysis?.domain ?: project.domain,
+                rowCount = newFrame.rowCount,
+                colCount = newFrame.colCount,
+                qualityScore = qualityAfter
+            )
+            _pipelineOutput.value = reconstructed.copy(accuracyReport = audit)
+            _activeProject.value = updatedProj
+            _exportedFiles.value = emptyList()
             repo.markWarningFixed(warning.id)
-            repo.replaceChanges(projectId, newChanges)
-            repo.saveFrameCache(projectId, "after", newFrame)
-            emitToast("Warning fixed.")
+            repo.upsertProject(updatedProj)
+            repo.replaceChanges(project.id, newChanges)
+            repo.saveFrameCache(project.id, "after", newFrame)
+            emitToast("Warning fixed and stats updated.")
         }
     }
 
@@ -1586,11 +1623,36 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         val newChanges = _activeChanges.value + change
         _activeChanges.value = newChanges
         _pipelineOutput.value = out.copy(afterFrame = newFrame, changes = newChanges)
-        val projectId = _activeProject.value?.id ?: return
+        val project = _activeProject.value ?: return
         viewModelScope.launch {
-            repo.replaceChanges(projectId, newChanges)
-            repo.saveFrameCache(projectId, "after", newFrame)
-            emitToast("Manual edit saved.")
+            val reconstructed = runFastReconstructAnalytics(
+                before = out.beforeFrame,
+                after = newFrame,
+                changes = newChanges,
+                warnings = _activeWarnings.value,
+                project = project
+            ).copy(logs = out.logs, stepFrames = out.stepFrames)
+            val audit = com.example.workers.AccuracyAudit.run(
+                output = reconstructed,
+                project = project,
+                activeChanges = newChanges.filter { !it.reverted },
+                exportedFiles = emptyList(),
+                exportConfig = _exportConfig.value
+            )
+            val qualityAfter = ValueParsers.buildDataSummary(newFrame).qualityScore
+            val updatedProj = project.copy(
+                domain = reconstructed.analysis?.domain ?: project.domain,
+                rowCount = newFrame.rowCount,
+                colCount = newFrame.colCount,
+                qualityScore = qualityAfter
+            )
+            _pipelineOutput.value = reconstructed.copy(accuracyReport = audit)
+            _activeProject.value = updatedProj
+            _exportedFiles.value = emptyList()
+            repo.upsertProject(updatedProj)
+            repo.replaceChanges(project.id, newChanges)
+            repo.saveFrameCache(project.id, "after", newFrame)
+            emitToast("Manual edit saved and analytics updated.")
         }
     }
 

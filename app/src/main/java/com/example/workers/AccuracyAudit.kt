@@ -65,9 +65,9 @@ data class AccuracyAuditReport(
 object AccuracyAudit {
 
     private val dropCountPatterns = listOf(
-        Regex("""(\d{1,7})\s+(?:exact\s+|identical\s+|duplicate\s+|empty\s+|blank\s+|invalid\s+|corrupt\s+|garbage\s+|total\s+)*rows?\s+(?:removed|dropped|deleted|cleaned)""", RegexOption.IGNORE_CASE),
-        Regex("""(?:removed|dropped|deleted)\s+(\d{1,7})\s+(?:exact\s+|identical\s+|duplicate\s+|empty\s+|blank\s+|invalid\s+|corrupt\s+|garbage\s+)*rows?""", RegexOption.IGNORE_CASE),
-        Regex("""(\d{1,7})\s+rows?\s+(?:removed|dropped|deleted)""", RegexOption.IGNORE_CASE)
+        Regex("""(\d{1,7})\s+(?:exact\s+|identical\s+|leftover\s+|duplicate\s+|empty\s+|blank\s+|invalid\s+|corrupt\s+|garbage\s+|total\s+)*(?:rows?|row\(s\))\s+(?:removed|dropped|deleted|cleaned)""", RegexOption.IGNORE_CASE),
+        Regex("""(?:removed|dropped|deleted)\s+(\d{1,7})\s+(?:exact\s+|identical\s+|leftover\s+|duplicate\s+|empty\s+|blank\s+|invalid\s+|corrupt\s+|garbage\s+)*(?:rows?|row\(s\))""", RegexOption.IGNORE_CASE),
+        Regex("""(\d{1,7})\s+(?:rows?|row\(s\))\s+(?:removed|dropped|deleted)""", RegexOption.IGNORE_CASE)
     )
 
     private val summaryNumberRegex = Regex(
@@ -249,6 +249,7 @@ object AccuracyAudit {
                 typeLower.contains("empty_row") ||
                 lower.contains("row removed") ||
                 lower.contains("rows removed") ||
+                lower.contains("row(s) removed") ||
                 (lower.contains("removed") && lower.contains("row")) ||
                 (lower.contains("dropped") && lower.contains("row")) ||
                 (lower.contains("deleted") && lower.contains("row"))
@@ -269,7 +270,7 @@ object AccuracyAudit {
             if (!matchedAny) {
                 val firstNum = Regex("""\b(\d{1,7})\b""").find(text)?.groupValues?.get(1)?.toIntOrNull()
                 if (firstNum != null && firstNum > 0 &&
-                    (typeLower.contains("duplicate") || typeLower.contains("drop") || typeLower.contains("remove"))
+                    (typeLower.contains("duplicate") || typeLower.contains("drop") || typeLower.contains("remove") || typeLower == "ai_step_autofix")
                 ) {
                     total += firstNum
                 }
@@ -308,15 +309,15 @@ object AccuracyAudit {
             val scaled = parsed * multiplier
             val tol = when {
                 suffix.isNotEmpty() -> max(0.05 * multiplier, abs(scaled) * 0.02)
-                isPercent -> max(0.5, absVal * 0.02)
-                rawNum.contains(".") -> max(0.5, abs(scaled) * 0.015)
+                isPercent -> max(0.25, absVal * 0.02)
+                rawNum.contains(".") -> max(0.25, abs(scaled) * 0.015)
                 else -> max(1.0, abs(scaled) * 0.01)
             }
 
             val matchesDirect = allowedValues.any { candidate -> abs(candidate - scaled) <= tol }
             val matchesAbs = allowedValues.any { candidate -> abs(abs(candidate) - abs(scaled)) <= tol }
             val matchesPercentRatio = isPercent && allowedValues.any { candidate ->
-                candidate in -1.0..1.0 && abs((candidate * 100.0) - parsed) <= max(0.6, absVal * 0.02)
+                candidate in -1.0..1.0 && abs((candidate * 100.0) - parsed) <= max(0.25, absVal * 0.02)
             }
             if (!matchesDirect && !matchesAbs && !matchesPercentRatio) {
                 unmatched.add(match.value.trim())

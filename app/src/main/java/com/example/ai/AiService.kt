@@ -526,7 +526,12 @@ Do NOT mention any AI tool names.
                 }
                 appendLine()
                 appendLine("3. Recommendation:")
-                appendLine("Review the accompanying charts and summary table for top-performing segments, and address any ${output.warnings.count { !it.fixed }} flagged data warnings if additional source verification is needed.")
+                val openWarnCount = output.warnings.count { !it.fixed }
+                if (openWarnCount > 0) {
+                    appendLine("Review the accompanying charts and summary table for top-performing segments, and address the $openWarnCount flagged data warning(s) if additional source verification is needed.")
+                } else {
+                    appendLine("Review the accompanying charts and summary table for top-performing segments; no unresolved data warnings remain.")
+                }
             }.trim()
         }
     }
@@ -743,15 +748,15 @@ Best regards"""
             appendLine("Best performer: ${a.bestPerformer}")
             appendLine("Worst performer: ${a.worstPerformer}")
             appendLine("Trend direction: ${a.trendDirection}")
-            a.topItemsByCategory.entries.take(2).forEach { (catCol, items) ->
-                val summary = items.take(5).joinToString(", ") {
-                    "${it.label}=${ValueParsers.formatCompact(it.value)} (${String.format(Locale.ROOT, "%.1f%%", it.sharePercent)})"
+            a.topItemsByCategory.entries.take(5).forEach { (catCol, items) ->
+                val summary = items.take(8).joinToString(", ") {
+                    "${it.label}=${ValueParsers.formatExact(it.value)} (${String.format(Locale.ROOT, "%.1f%%", it.sharePercent)})"
                 }
                 appendLine("Top $catCol: $summary")
             }
         }
-        output.stats.take(5).forEach { s ->
-            appendLine("Stats(${s.column}): sum=${ValueParsers.formatExact(s.sum)}, mean=${ValueParsers.formatExact(s.mean)}, median=${ValueParsers.formatExact(s.median)}, min=${ValueParsers.formatExact(s.min)}, max=${ValueParsers.formatExact(s.max)}, growth=${s.growthPercent?.let { String.format(Locale.ROOT, "%.1f%%", it) } ?: "N/A"}")
+        output.stats.take(20).forEach { s ->
+            appendLine("Stats(${s.column}): count=${s.count}, sum=${ValueParsers.formatExact(s.sum)}, mean=${ValueParsers.formatExact(s.mean)}, median=${ValueParsers.formatExact(s.median)}, min=${ValueParsers.formatExact(s.min)}, max=${ValueParsers.formatExact(s.max)}, stdDev=${ValueParsers.formatExact(s.stdDev)}, growth=${s.growthPercent?.let { String.format(Locale.ROOT, "%.1f%%", it) } ?: "N/A"}")
         }
         output.prediction?.let { p ->
             appendLine("Forecast (${p.confidence.label}, R2=${String.format(Locale.ROOT, "%.2f", p.rSquared)}): ${p.forecasts.joinToString(", ") { "${it.first}=${ValueParsers.formatExact(it.second)}" }}")

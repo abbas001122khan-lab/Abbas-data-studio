@@ -40,7 +40,9 @@ object AnalysisWorker {
                 !ValueParsers.isIdentifierColumn(it)
         }
         val summableCols = numericCols.filter { !ValueParsers.isNonSummableColumn(it, types[it] ?: ColumnType.NUMBER) }
-        val categoryCols = input.columns.filter { types[it] == ColumnType.TEXT }
+        val categoryCols = input.columns.filter {
+            types[it] == ColumnType.TEXT && !ValueParsers.isIdentifierColumn(it)
+        }
         val dateCols = input.columns.filter { types[it] == ColumnType.DATE }
         val domain = ValueParsers.detectDomain(input.columns)
 
@@ -204,10 +206,10 @@ object StatisticsWorker {
             val sum = nums.sum()
             val mean = sum / n
             val median = if (n % 2 == 1) sorted[n / 2] else (sorted[n / 2 - 1] + sorted[n / 2]) / 2.0
-            val variance = nums.sumOf { (it - mean).pow(2) } / n
+            val variance = if (n > 1) nums.sumOf { (it - mean).pow(2) } / (n - 1) else 0.0
             val stdDev = sqrt(variance)
 
-            // Growth % first vs last period (grouped by YYYY-MM if dates present; average for non-summables)
+            // Growth % first vs last complete period (grouped by YYYY-MM if dates present; average for non-summables)
             var growth: Double? = null
             val periodChanges = mutableListOf<Double>()
             if (dateIdx >= 0) {
@@ -221,7 +223,17 @@ object StatisticsWorker {
                     monthlySums[ym] = (monthlySums[ym] ?: 0.0) + v
                     monthlyCounts[ym] = (monthlyCounts[ym] ?: 0) + 1
                 }
-                val vals = monthlySums.entries.map { (ym, s) ->
+                val keys = monthlySums.keys.toMutableList()
+                if (keys.size >= 3) {
+                    val prevCounts = keys.dropLast(1).map { monthlyCounts[it] ?: 0 }.sorted()
+                    val medianCnt = prevCounts[prevCounts.size / 2]
+                    val lastCnt = monthlyCounts[keys.last()] ?: 0
+                    if (medianCnt >= 2 && lastCnt < (medianCnt * 0.5)) {
+                        keys.removeAt(keys.lastIndex)
+                    }
+                }
+                val vals = keys.map { ym ->
+                    val s = monthlySums[ym] ?: 0.0
                     if (isNonSummable) s / (monthlyCounts[ym] ?: 1) else s
                 }
                 if (vals.size >= 2) {
@@ -278,34 +290,50 @@ object GraphWorker {
         val warnings = mutableListOf<DataWarning>()
         val types = input.columnTypes.ifEmpty { ValueParsers.inferColumnTypes(input) }
 
-        val numericCols = input.columns.filter { types[it] == ColumnType.CURRENCY || types[it] == ColumnType.NUMBER }
-        val categoryCols = input.columns.filter { types[it] == ColumnType.TEXT }
+        val numericCols = input.columns.filter {
+            (types[it] == ColumnType.CURRENCY || types[it] == ColumnType.NUMBER) &&
+                !ValueParsers.isIdentifierColumn(it)
+        }
+        val categoryCols = input.columns.filter {
+            types[it] == ColumnType.TEXT && !ValueParsers.isIdentifierColumn(it)
+        }
         val dateCol = input.columns.firstOrNull { types[it] == ColumnType.DATE }
-        val primaryNum = numericCols.firstOrNull { types[it] == ColumnType.CURRENCY } ?: numericCols.firstOrNull()
+        val summableNumericCols = numericCols.filter {
+            !ValueParsers.isNonSummableColumn(it, types[it] ?: ColumnType.NUMBER)
+        }
+        val primaryNum = summableNumericCols.firstOrNull { types[it] == ColumnType.CURRENCY }
+            ?: summableNumericCols.firstOrNull()
+            ?: numericCols.firstOrNull()
+        val primaryIsNonSummable = primaryNum != null &&
+            ValueParsers.isNonSummableColumn(primaryNum, types[primaryNum] ?: ColumnType.NUMBER)
 
         val charts = mutableListOf<ChartSpec>()
 
-        // 1. Date + numeric -> Line chart
+        // 1. Date + numeric -> Line chart (Average for non-summables, Sum for summables)
         if (dateCol != null && primaryNum != null) {
             val dIdx = input.columns.indexOf(dateCol)
             val nIdx = input.columns.indexOf(primaryNum)
-            val grouped = sortedMapOf<String, Double>()
+            val groupedSum = sortedMapOf<String, Double>()
+            val groupedCnt = sortedMapOf<String, Int>()
             for (row in input.rows) {
                 val iso = ValueParsers.parseDateToIso(row.getOrNull(dIdx).orEmpty()) ?: continue
                 val key = iso.take(7) // group by YYYY-MM
                 val v = ValueParsers.parseNumber(row.getOrNull(nIdx).orEmpty()) ?: continue
-                grouped[key] = (grouped[key] ?: 0.0) + v
+                groupedSum[key] = (groupedSum[key] ?: 0.0) + v
+                groupedCnt[key] = (groupedCnt[key] ?: 0) + 1
             }
-            if (grouped.size >= 2) {
-                val pts = grouped.entries.take(18).mapIndexed { i, (ym, v) ->
-                    ChartPoint(label = ym, x = i.toDouble(), y = v)
+            if (groupedSum.size >= 2) {
+                val pts = groupedSum.entries.take(18).mapIndexed { i, (ym, s) ->
+                    val yVal = if (primaryIsNonSummable) s / (groupedCnt[ym] ?: 1) else s
+                    ChartPoint(label = ym, x = i.toDouble(), y = yVal)
                 }
+                val titleMetric = ValueParsers.toTitleCase(primaryNum.replace('_', ' '))
                 charts.add(
                     ChartSpec(
-                        title = "${ValueParsers.toTitleCase(primaryNum.replace('_', ' '))} Over Time",
+                        title = if (primaryIsNonSummable) "Avg $titleMetric Over Time" else "$titleMetric Over Time",
                         type = ChartType.LINE,
                         xLabel = ValueParsers.toTitleCase(dateCol.replace('_', ' ')),
-                        yLabel = ValueParsers.toTitleCase(primaryNum.replace('_', ' ')),
+                        yLabel = if (primaryIsNonSummable) "Avg $titleMetric" else titleMetric,
                         points = pts,
                         impactScore = 98
                     )
@@ -313,25 +341,35 @@ object GraphWorker {
             }
         }
 
-        // 2. Category + numeric -> Bar charts (top categories)
+        // 2. Category + numeric -> Bar charts (Average for non-summables, Sum for summables)
         if (primaryNum != null) {
             val nIdx = input.columns.indexOf(primaryNum)
+            val titleMetric = ValueParsers.toTitleCase(primaryNum.replace('_', ' '))
             for (cat in categoryCols.take(2)) {
                 val cIdx = input.columns.indexOf(cat)
-                val grouped = mutableMapOf<String, Double>()
+                val groupedSum = mutableMapOf<String, Double>()
+                val groupedCnt = mutableMapOf<String, Int>()
                 for (row in input.rows) {
                     val lbl = row.getOrNull(cIdx)?.trim().orEmpty().ifEmpty { "Unknown" }
                     val v = ValueParsers.parseNumber(row.getOrNull(nIdx).orEmpty()) ?: continue
-                    grouped[lbl] = (grouped[lbl] ?: 0.0) + v
+                    groupedSum[lbl] = (groupedSum[lbl] ?: 0.0) + v
+                    groupedCnt[lbl] = (groupedCnt[lbl] ?: 0) + 1
                 }
-                if (grouped.size in 2..120) {
-                    val top = grouped.entries.sortedByDescending { it.value }.take(8)
+                if (groupedSum.size in 2..120) {
+                    val aggMap = groupedSum.mapValues { (k, s) ->
+                        if (primaryIsNonSummable) s / (groupedCnt[k] ?: 1) else s
+                    }
+                    val top = aggMap.entries.sortedByDescending { it.value }.take(8)
                     charts.add(
                         ChartSpec(
-                            title = "Top ${ValueParsers.toTitleCase(cat.replace('_', ' '))} by ${ValueParsers.toTitleCase(primaryNum.replace('_', ' '))}",
+                            title = if (primaryIsNonSummable) {
+                                "Top ${ValueParsers.toTitleCase(cat.replace('_', ' '))} by Avg $titleMetric"
+                            } else {
+                                "Top ${ValueParsers.toTitleCase(cat.replace('_', ' '))} by $titleMetric"
+                            },
                             type = ChartType.BAR,
                             xLabel = ValueParsers.toTitleCase(cat.replace('_', ' ')),
-                            yLabel = ValueParsers.toTitleCase(primaryNum.replace('_', ' ')),
+                            yLabel = if (primaryIsNonSummable) "Avg $titleMetric" else titleMetric,
                             points = top.mapIndexed { i, (k, v) -> ChartPoint(k, i.toDouble(), v) },
                             impactScore = 90
                         )
@@ -340,37 +378,46 @@ object GraphWorker {
             }
         }
 
-        // 3. Single numeric parts -> Pie chart
+        // 3. Single summable numeric parts -> Pie chart (keep full positive total via "Other" bucket so shares add up to 100%)
         val pieCat = categoryCols.firstOrNull { cat ->
             val idx = input.columns.indexOf(cat)
             val distinct = input.rows.map { it.getOrNull(idx).orEmpty() }.toSet().size
             distinct in 2..10
         } ?: categoryCols.firstOrNull()
-        if (pieCat != null && primaryNum != null) {
+        if (pieCat != null && primaryNum != null && !primaryIsNonSummable) {
             val cIdx = input.columns.indexOf(pieCat)
             val nIdx = input.columns.indexOf(primaryNum)
             val grouped = mutableMapOf<String, Double>()
             for (row in input.rows) {
                 val lbl = row.getOrNull(cIdx)?.trim().orEmpty().ifEmpty { "Other" }
-                val v = (ValueParsers.parseNumber(row.getOrNull(nIdx).orEmpty()) ?: 0.0).coerceAtLeast(0.0)
-                grouped[lbl] = (grouped[lbl] ?: 0.0) + v
+                val v = ValueParsers.parseNumber(row.getOrNull(nIdx).orEmpty()) ?: continue
+                if (v > 0.0) {
+                    grouped[lbl] = (grouped[lbl] ?: 0.0) + v
+                }
             }
-            val top = grouped.entries.sortedByDescending { it.value }.take(6)
-            if (top.size >= 2 && top.sumOf { it.value } > 0.0) {
+            val sortedSlices = grouped.entries.sortedByDescending { it.value }
+            val pieSlices = if (sortedSlices.size > 6) {
+                val top5 = sortedSlices.take(5).map { it.key to it.value }
+                val otherSum = sortedSlices.drop(5).sumOf { it.value }
+                if (otherSum > 0.0) top5 + ("Other" to otherSum) else top5
+            } else {
+                sortedSlices.map { it.key to it.value }
+            }
+            if (pieSlices.size >= 2 && pieSlices.sumOf { it.second } > 0.0) {
                 charts.add(
                     ChartSpec(
                         title = "Share by ${ValueParsers.toTitleCase(pieCat.replace('_', ' '))}",
                         type = ChartType.PIE,
                         xLabel = ValueParsers.toTitleCase(pieCat.replace('_', ' ')),
                         yLabel = ValueParsers.toTitleCase(primaryNum.replace('_', ' ')),
-                        points = top.mapIndexed { i, (k, v) -> ChartPoint(k, i.toDouble(), v) },
+                        points = pieSlices.mapIndexed { i, (k, v) -> ChartPoint(k, i.toDouble(), v) },
                         impactScore = 82
                     )
                 )
             }
         }
 
-        // 4. Two numeric -> Scatter chart
+        // 4. Two numeric (non-ID) -> Scatter chart
         if (numericCols.size >= 2) {
             val xCol = numericCols[0]
             val yCol = numericCols[1]
@@ -425,11 +472,19 @@ object DashboardWorker {
         val isUrdu = options.languageCode == "ur"
         val logs = mutableListOf("Dashboard: started")
         val primaryStat = stats.firstOrNull { it.column == analysis?.primaryNumericColumn } ?: stats.firstOrNull()
+        val primaryIsNonSummable = primaryStat != null && ValueParsers.isNonSummableColumn(
+            primaryStat.column,
+            input.columnTypes[primaryStat.column] ?: ColumnType.NUMBER
+        )
 
         val kpis = listOf(
             KpiCard(
-                title = "Total",
-                value = primaryStat?.let { ValueParsers.formatCompact(it.sum) } ?: input.rowCount.toString(),
+                title = if (primaryIsNonSummable) "Records" else "Total",
+                value = if (primaryIsNonSummable) {
+                    ValueParsers.formatExact(primaryStat?.count?.toDouble() ?: input.rowCount.toDouble())
+                } else {
+                    primaryStat?.let { ValueParsers.formatCompact(it.sum) } ?: input.rowCount.toString()
+                },
                 subtitle = primaryStat?.column ?: "Records"
             ),
             KpiCard(
@@ -443,11 +498,13 @@ object DashboardWorker {
                 subtitle = analysis?.primaryCategoryColumn ?: "Category"
             ),
             KpiCard(
-                title = "Growth",
+                title = if (primaryStat?.growthPercent != null) "Growth" else "Spread",
                 value = primaryStat?.growthPercent?.let {
                     String.format(Locale.ROOT, "%+.1f%%", it)
+                } ?: primaryStat?.let {
+                    "${ValueParsers.formatCompact(it.min)} – ${ValueParsers.formatCompact(it.max)}"
                 } ?: (analysis?.trendDirection ?: "Stable"),
-                subtitle = "First vs Last",
+                subtitle = if (primaryStat?.growthPercent != null) "First vs Last" else "Min – Max Range",
                 isPositive = (primaryStat?.growthPercent ?: 0.0) >= 0.0
             )
         )
@@ -455,13 +512,23 @@ object DashboardWorker {
         val summaryCat = analysis?.primaryCategoryColumn
         val topItems = summaryCat?.let { analysis.topItemsByCategory[it] } ?: emptyList()
         val tableCols = if (topItems.isNotEmpty() && summaryCat != null) {
-            listOf(ValueParsers.toTitleCase(summaryCat.replace('_', ' ')), "Total", "Share %")
+            val catTitle = ValueParsers.toTitleCase(summaryCat.replace('_', ' '))
+            if (primaryIsNonSummable) {
+                val metricTitle = primaryStat?.column?.let { ValueParsers.toTitleCase(it.replace('_', ' ')) } ?: "Value"
+                listOf(catTitle, "Avg $metricTitle")
+            } else {
+                listOf(catTitle, "Total", "Share %")
+            }
         } else {
             input.columns.take(4)
         }
         val tableRows = if (topItems.isNotEmpty()) {
             topItems.take(10).map {
-                listOf(it.label, ValueParsers.formatExact(it.value), String.format(Locale.ROOT, "%.1f%%", it.sharePercent))
+                if (primaryIsNonSummable) {
+                    listOf(it.label, ValueParsers.formatExact(it.value))
+                } else {
+                    listOf(it.label, ValueParsers.formatExact(it.value), String.format(Locale.ROOT, "%.1f%%", it.sharePercent))
+                }
             }
         } else {
             input.rows.take(10).map { r -> r.take(4) }
@@ -500,8 +567,8 @@ object PredictionWorker {
         val types = input.columnTypes.ifEmpty { ValueParsers.inferColumnTypes(input) }
 
         val dateCol = input.columns.firstOrNull { types[it] == ColumnType.DATE }
-        val numCol = input.columns.firstOrNull { types[it] == ColumnType.CURRENCY }
-            ?: input.columns.firstOrNull { types[it] == ColumnType.NUMBER }
+        val numCol = input.columns.firstOrNull { types[it] == ColumnType.CURRENCY && !ValueParsers.isIdentifierColumn(it) }
+            ?: input.columns.firstOrNull { types[it] == ColumnType.NUMBER && !ValueParsers.isIdentifierColumn(it) }
 
         if (dateCol == null || numCol == null) {
             warnings.add(

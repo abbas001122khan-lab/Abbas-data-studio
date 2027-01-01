@@ -421,12 +421,14 @@ object FormattingWorker {
                         }
                     }
                     ColumnType.CURRENCY, ColumnType.NUMBER -> {
-                        val num = ValueParsers.parseNumber(raw)
+                        val trimmedRaw = raw.trim()
+                        val num = ValueParsers.parseNumber(trimmedRaw)
                         if (num != null) {
-                            val formatted = if (num == Math.rint(num) && abs(num) < 1e12) {
-                                num.toLong().toString()
+                            val formatted = if (trimmedRaw.endsWith("%")) {
+                                val pctDisplay = ValueParsers.formatPlainNumber(num * 100.0, maxDecimals = 4)
+                                "$pctDisplay%"
                             } else {
-                                String.format(Locale.ROOT, "%.2f", num)
+                                ValueParsers.formatPlainNumber(num, maxDecimals = 6)
                             }
                             if (formatted != raw) {
                                 row[cIdx] = formatted

@@ -185,7 +185,9 @@ object ExportManager {
                     }
                     if (config.pdfIncludeStats && output.stats.isNotEmpty()) {
                         val statsText = output.stats.joinToString("\n") { s ->
-                            "• ${s.column}: Sum ${ValueParsers.formatExact(s.sum)}, Mean ${ValueParsers.formatExact(s.mean)}, Median ${ValueParsers.formatExact(s.median)}, Range ${ValueParsers.formatExact(s.min)}–${ValueParsers.formatExact(s.max)}"
+                            val nonSummable = ValueParsers.isIdentifierColumn(s.column) || ValueParsers.isNonSummableColumn(s.column)
+                            val sumPart = if (nonSummable) "Count ${s.count}" else "Sum ${ValueParsers.formatExact(s.sum)}"
+                            "• ${s.column}: $sumPart, Mean ${ValueParsers.formatExact(s.mean)}, Median ${ValueParsers.formatExact(s.median)}, Range ${ValueParsers.formatExact(s.min)}–${ValueParsers.formatExact(s.max)}"
                         }
                         sections.add("Statistical Summary" to statsText)
                     }
@@ -573,15 +575,16 @@ object ExportManager {
             val statsDf = DataFrame(
                 listOf("Column", "Count", "Sum", "Mean", "Median", "Min", "Max", "StdDev"),
                 output.stats.map {
+                    val nonSummable = ValueParsers.isIdentifierColumn(it.column) || ValueParsers.isNonSummableColumn(it.column)
                     listOf(
                         it.column,
                         it.count.toString(),
-                        ValueParsers.formatExact(it.sum),
-                        ValueParsers.formatExact(it.mean),
-                        ValueParsers.formatExact(it.median),
-                        ValueParsers.formatExact(it.min),
-                        ValueParsers.formatExact(it.max),
-                        ValueParsers.formatExact(it.stdDev)
+                        if (nonSummable) "—" else ValueParsers.formatPlainNumber(it.sum, 6),
+                        ValueParsers.formatPlainNumber(it.mean, 6),
+                        ValueParsers.formatPlainNumber(it.median, 6),
+                        ValueParsers.formatPlainNumber(it.min, 6),
+                        ValueParsers.formatPlainNumber(it.max, 6),
+                        ValueParsers.formatPlainNumber(it.stdDev, 6)
                     )
                 },
                 "Statistics"
@@ -747,9 +750,10 @@ object ExportManager {
                 }
             }
             if (config.pdfIncludeNarrative && project.aiNarrative.isNotBlank()) {
-                val brief = cleanChangeText(project.aiNarrative)
+                val cleaned = cleanChangeText(project.aiNarrative)
                     .replace(Regex("\\s+"), " ")
-                    .take(360)
+                    .trim()
+                val brief = if (cleaned.length <= 2000) cleaned else cleaned.take(2000).substringBeforeLast(' ') + "..."
                 summaryRows.add(listOf("Executive Summary", brief, "Summary"))
             }
             val sheetTitle = if (config.isDashboardOnly) "Dashboard Overview" else "Executive Summary"
@@ -807,15 +811,16 @@ object ExportManager {
             val statsDf = DataFrame(
                 listOf("Column", "Count", "Sum", "Mean", "Median", "Min", "Max", "Std Dev"),
                 output.stats.map { s ->
+                    val nonSummable = ValueParsers.isIdentifierColumn(s.column) || ValueParsers.isNonSummableColumn(s.column)
                     listOf(
                         s.column,
                         s.count.toString(),
-                        ValueParsers.formatExact(s.sum),
-                        ValueParsers.formatExact(s.mean),
-                        ValueParsers.formatExact(s.median),
-                        ValueParsers.formatExact(s.min),
-                        ValueParsers.formatExact(s.max),
-                        ValueParsers.formatExact(s.stdDev)
+                        if (nonSummable) "—" else ValueParsers.formatPlainNumber(s.sum, 6),
+                        ValueParsers.formatPlainNumber(s.mean, 6),
+                        ValueParsers.formatPlainNumber(s.median, 6),
+                        ValueParsers.formatPlainNumber(s.min, 6),
+                        ValueParsers.formatPlainNumber(s.max, 6),
+                        ValueParsers.formatPlainNumber(s.stdDev, 6)
                     )
                 },
                 "Statistics"
@@ -931,22 +936,30 @@ object ExportManager {
         return sheets
     }
 
-    private fun buildPivotSummaryFrame(frame: DataFrame): DataFrame? {
+    internal fun buildPivotSummaryFrame(frame: DataFrame): DataFrame? {
         if (frame.columns.size < 2 || frame.rows.size < 3) return null
         val sample = frame.rows.take(400)
         val catIdx = frame.columns.indices.firstOrNull { cIdx ->
+            val colName = frame.columns[cIdx]
             val vals = sample.mapNotNull { it.getOrNull(cIdx)?.trim()?.takeIf(String::isNotEmpty) }
             if (vals.isEmpty()) return@firstOrNull false
+            if (ValueParsers.isIdentifierColumn(colName, vals)) return@firstOrNull false
             val numericCount = vals.count { ValueParsers.parseNumber(it) != null }
             val uniqueCount = vals.toSet().size
-            numericCount < vals.size * 0.4 && uniqueCount in 2..25
+            numericCount < vals.size * 0.4 && uniqueCount in 2..80 && uniqueCount <= (vals.size * 0.85).toInt().coerceAtLeast(2)
         } ?: return null
 
-        val numIdx = frame.columns.indices.firstOrNull { cIdx ->
-            if (cIdx == catIdx) return@firstOrNull false
+        val numericCandidates = frame.columns.indices.filter { cIdx ->
+            if (cIdx == catIdx) return@filter false
+            val colName = frame.columns[cIdx]
             val vals = sample.mapNotNull { it.getOrNull(cIdx)?.trim()?.takeIf(String::isNotEmpty) }
-            vals.isNotEmpty() && vals.count { ValueParsers.parseNumber(it) != null } >= vals.size * 0.65
-        } ?: return null
+            vals.isNotEmpty() &&
+                !ValueParsers.isIdentifierColumn(colName, vals) &&
+                vals.count { ValueParsers.parseNumber(it) != null } >= vals.size * 0.65
+        }
+        val numIdx = numericCandidates.firstOrNull { cIdx ->
+            !ValueParsers.isNonSummableColumn(frame.columns[cIdx])
+        } ?: numericCandidates.firstOrNull() ?: return null
 
         val catCol = frame.columns[catIdx]
         val numCol = frame.columns[numIdx]
@@ -961,17 +974,34 @@ object ExportManager {
         }
         if (grouped.size < 2 || grandTotal == 0.0) return null
 
-        val sorted = grouped.entries.sortedByDescending { it.value.second }.take(25)
-        val rows = sorted.map { (cat, pair) ->
+        val sortedAll = grouped.entries.sortedByDescending { it.value.second }
+        val displayEntries: List<Pair<String, Pair<Int, Double>>> = if (sortedAll.size > 25) {
+            val top = sortedAll.take(24).map { it.key to it.value }.toMutableList()
+            val rest = sortedAll.drop(24)
+            val otherCnt = rest.sumOf { it.value.first }
+            val otherSum = rest.sumOf { it.value.second }
+            val existingOtherIdx = top.indexOfFirst { it.first.equals("Other", ignoreCase = true) }
+            if (existingOtherIdx >= 0) {
+                val cur = top[existingOtherIdx]
+                top[existingOtherIdx] = cur.first to ((cur.second.first + otherCnt) to (cur.second.second + otherSum))
+            } else {
+                top.add("Other" to (otherCnt to otherSum))
+            }
+            top
+        } else {
+            sortedAll.map { it.key to it.value }
+        }
+
+        val rows = displayEntries.map { (cat, pair) ->
             val (cnt, sum) = pair
             val avg = sum / cnt.coerceAtLeast(1)
             val share = (sum / grandTotal) * 100.0
             listOf(
                 cat,
                 cnt.toString(),
-                ValueParsers.formatExact(sum),
-                ValueParsers.formatExact(avg),
-                String.format(Locale.ROOT, "%.1f%%", share)
+                ValueParsers.formatPlainNumber(sum, 6),
+                ValueParsers.formatPlainNumber(avg, 6),
+                "${ValueParsers.formatPlainNumber(share, 2)}%"
             )
         }
         return DataFrame(
@@ -1291,20 +1321,31 @@ object ExportManager {
             y += 22f
             isFreshPageOne = false
             val rowH = 20f
-            val colWidths = listOf(contentWidth * 0.28f, contentWidth * 0.18f, contentWidth * 0.18f, contentWidth * 0.18f, contentWidth * 0.18f)
-            val headers = listOf("Column", "Sum", "Mean", "Median", "Max")
-            drawPdfTableRow(canvas, headers, colWidths, margin, y, rowH, isHeader = true, bodyTypeface)
+            val colWidths = listOf(
+                contentWidth * 0.22f,
+                contentWidth * 0.10f,
+                contentWidth * 0.14f,
+                contentWidth * 0.14f,
+                contentWidth * 0.14f,
+                contentWidth * 0.13f,
+                contentWidth * 0.13f
+            )
+            val headers = listOf("Column", "Count", "Sum", "Mean", "Median", "Min", "Max")
+            drawPdfTableRow(canvas, headers, colWidths, margin, y, rowH, isHeader = true, bodyTypeface, fontSize = 7.4f)
             y += rowH
             output.stats.forEachIndexed { idx, s ->
                 ensureSpace(rowH + 6f)
+                val nonSummable = ValueParsers.isIdentifierColumn(s.column) || ValueParsers.isNonSummableColumn(s.column)
                 drawPdfTableRow(
                     canvas,
                     listOf(
                         s.column.take(18),
-                        ValueParsers.formatCompact(s.sum),
-                        ValueParsers.formatCompact(s.mean),
-                        ValueParsers.formatCompact(s.median),
-                        ValueParsers.formatCompact(s.max)
+                        s.count.toString(),
+                        if (nonSummable) "—" else ValueParsers.formatExact(s.sum),
+                        ValueParsers.formatExact(s.mean),
+                        ValueParsers.formatExact(s.median),
+                        ValueParsers.formatExact(s.min),
+                        ValueParsers.formatExact(s.max)
                     ),
                     colWidths,
                     margin,
@@ -1312,7 +1353,8 @@ object ExportManager {
                     rowH,
                     isHeader = false,
                     bodyTypeface,
-                    striped = idx % 2 == 1
+                    striped = idx % 2 == 1,
+                    fontSize = 7.3f
                 )
                 y += rowH
             }
@@ -1673,8 +1715,15 @@ object ExportManager {
             val rect = RectF(cx, y, cx + w, y + height)
             canvas.drawRect(rect, bg)
             canvas.drawRect(rect, border)
-            val baseline = y + height * 0.5f + fontSize * 0.34f
-            canvas.drawText(txt, cx + 4f, baseline, textP)
+            var fittedSize = fontSize
+            textP.textSize = fittedSize
+            val maxTextW = (w - 6f).coerceAtLeast(10f)
+            while (fittedSize > 5.4f && textP.measureText(txt) > maxTextW) {
+                fittedSize -= 0.4f
+                textP.textSize = fittedSize
+            }
+            val baseline = y + height * 0.5f + fittedSize * 0.34f
+            canvas.drawText(txt, cx + 3f, baseline, textP)
             cx += w
         }
     }

@@ -698,8 +698,9 @@ object DashboardTemplateEngine {
         val template = DashboardTemplate.fromNameOrNull(savedTemplateName) ?: recommendation.template
 
         val fullTypes = frame.columnTypes.ifEmpty { ValueParsers.inferColumnTypes(frame) }
-        val availableMetrics = frame.columns.filter {
-            fullTypes[it] == ColumnType.CURRENCY || fullTypes[it] == ColumnType.NUMBER
+        val availableMetrics = frame.columns.filter { col ->
+            (fullTypes[col] == ColumnType.CURRENCY || fullTypes[col] == ColumnType.NUMBER) &&
+                !ValueParsers.isIdentifierColumn(col)
         }
 
         // Find best categorical column for Power BI slicer pills (2..20 distinct non-blank values)
@@ -810,11 +811,23 @@ object DashboardTemplateEngine {
 
         val topItem = leaderboard.firstOrNull()
         val growthPct = primaryStat?.growthPercent
+        val primaryIsNonSummable = primaryStat != null && ValueParsers.isNonSummableColumn(
+            primaryStat.column,
+            types[primaryStat.column] ?: ColumnType.NUMBER
+        )
 
         val kpis = listOf(
             SmartKpiCard(
-                title = if (primaryStat != null) "Total $primaryMetricLabel".take(22) else "Total Records",
-                value = primaryStat?.let { ValueParsers.formatCompact(it.sum) } ?: activeFrame.rowCount.toString(),
+                title = when {
+                    primaryStat == null -> "Total Records"
+                    primaryIsNonSummable -> "Median $primaryMetricLabel".take(22)
+                    else -> "Total $primaryMetricLabel".take(22)
+                },
+                value = when {
+                    primaryStat == null -> activeFrame.rowCount.toString()
+                    primaryIsNonSummable -> ValueParsers.formatCompact(primaryStat.median)
+                    else -> ValueParsers.formatCompact(primaryStat.sum)
+                },
                 subtitle = if (primaryStat != null) "${primaryStat.count} valid values" else "${activeFrame.colCount} columns",
                 badgeText = growthPct?.let { String.format(Locale.ROOT, "%+.1f%%", it) } ?: "",
                 isPositive = (growthPct ?: 0.0) >= 0.0,

@@ -511,11 +511,11 @@ object ProblemFixer {
             if (q != null && p != null && t != null) {
                 checked++
                 val expected = q * p
-                val tol = maxOf(0.05, abs(expected) * 0.01)
+                val tol = maxOf(0.02, abs(expected) * 0.002)
                 if (abs(t - expected) <= tol) matched++
             }
         }
-        if (checked < 2 || matched.toDouble() / checked < 0.85) return 0
+        if (checked < 2 || matched.toDouble() / checked < 0.98) return 0
 
         var fixed = 0
         for (row in rows) {
@@ -588,11 +588,11 @@ object ProblemFixer {
                 if (r != null && a != null && b != null) {
                     checked++
                     val expected = a - b
-                    val tol = maxOf(0.05, abs(expected) * 0.01)
+                    val tol = maxOf(0.02, abs(expected) * 0.002)
                     if (abs(r - expected) <= tol) matched++
                 }
             }
-            if (checked < 2 || matched.toDouble() / checked < 0.85) continue
+            if (checked < 2 || matched.toDouble() / checked < 0.98) continue
 
             var fixed = 0
             for (row in rows) {
@@ -707,13 +707,8 @@ object ProblemFixer {
         return totalFixed
     }
 
-    private fun formatExactNumber(value: Double): String {
-        return if (abs(value - Math.rint(value)) < 1e-6 && abs(value) < 1e12) {
-            Math.rint(value).toLong().toString()
-        } else {
-            String.format(Locale.ROOT, "%.2f", value).trimEnd('0').trimEnd('.')
-        }
-    }
+    private fun formatExactNumber(value: Double): String =
+        ValueParsers.formatPlainNumber(value, maxDecimals = 6)
 
     private fun hasTitleOrMixedCase(s: String): Int =
         if (s.firstOrNull()?.isUpperCase() == true && s.drop(1).any { it.isLowerCase() }) 1 else 0

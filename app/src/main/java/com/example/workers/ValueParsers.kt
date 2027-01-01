@@ -172,7 +172,7 @@ object ValueParsers {
         return sawSlashDate
     }
 
-    private fun hasLeadingZeroCode(raw: String): Boolean {
+    fun hasLeadingZeroCode(raw: String): Boolean {
         val s = raw.trim()
         if (s.length < 2 || !s.startsWith("0")) return false
         if (s[1] == '.' || s[1] == ',' || s[1] == ' ') return false
@@ -180,7 +180,8 @@ object ValueParsers {
     }
 
     fun isIdentifierColumn(colName: String, sample: List<String> = emptyList()): Boolean {
-        val n = colName.trim().lowercase(Locale.ROOT)
+        val rawTrim = colName.trim()
+        val n = rawTrim.lowercase(Locale.ROOT)
         val tokens = n.split(Regex("[\\s_\\-]+")).filter { it.isNotEmpty() }.toSet()
         val idTokens = setOf(
             "id", "ids", "uuid", "guid", "sku", "code", "barcode", "isbn",
@@ -196,7 +197,11 @@ object ValueParsers {
             "invoice_no", "roll_no", "reg_no", "account_no", "acc_no", "zip_code",
             "postal_code", "tracking_no", "cnic_no", "serial_no", "ref_no", "id_number"
         )
-        if (tokens.any { it in idTokens } || idSubstrings.any { n.contains(it) }) {
+        val camelCaseId = Regex(""".*[a-z](?:ID|Id)s?$""").matches(rawTrim)
+        val concatenatedId = Regex(
+            """^(?:order|customer|cust|client|user|member|emp|employee|student|patient|product|prod|item|txn|trans|transaction|account|acct|invoice|inv|ticket|session|vendor|supplier|store|branch|dept|rep|agent|lead|deal|case|shipment|batch|record)(?:ids?|nos?)$"""
+        ).matches(n)
+        if (camelCaseId || concatenatedId || tokens.any { it in idTokens } || idSubstrings.any { n.contains(it) }) {
             // Avoid falsely matching words like "price" or "paid" or "idea"
             return true
         }
@@ -491,18 +496,41 @@ object ValueParsers {
     fun formatCompact(value: Double): String {
         if (!value.isFinite()) return "0"
         val absVal = abs(value)
+        if (absVal < 1e-12) return "0"
+        val syms = java.text.DecimalFormatSymbols(Locale.ROOT)
         return when {
-            absVal >= 1_000_000 -> DecimalFormat("#,##0.0").format(value / 1_000_000.0) + "M"
-            absVal >= 10_000 -> DecimalFormat("#,##0.0").format(value / 1_000.0) + "K"
-            absVal == Math.rint(absVal) -> DecimalFormat("#,##0").format(value)
-            else -> DecimalFormat("#,##0.00").format(value)
+            absVal >= 1_000_000 -> DecimalFormat("#,##0.0", syms).format(value / 1_000_000.0) + "M"
+            absVal >= 10_000 -> DecimalFormat("#,##0.0", syms).format(value / 1_000.0) + "K"
+            abs(value - Math.rint(value)) < 1e-9 -> DecimalFormat("#,##0", syms).format(Math.rint(value))
+            absVal < 1.0 -> DecimalFormat("#,##0.######", syms).format(value)
+            else -> DecimalFormat("#,##0.##", syms).format(value)
         }
     }
 
     fun formatExact(value: Double): String {
         if (!value.isFinite()) return "0"
-        return if (value == Math.rint(value)) DecimalFormat("#,##0").format(value)
-        else DecimalFormat("#,##0.00").format(value)
+        val absVal = abs(value)
+        if (absVal < 1e-12) return "0"
+        val syms = java.text.DecimalFormatSymbols(Locale.ROOT)
+        return when {
+            abs(value - Math.rint(value)) < 1e-9 && absVal < 1e14 ->
+                DecimalFormat("#,##0", syms).format(Math.rint(value))
+            absVal < 1.0 -> DecimalFormat("#,##0.######", syms).format(value)
+            else -> DecimalFormat("#,##0.####", syms).format(value)
+        }
+    }
+
+    fun formatPlainNumber(value: Double, maxDecimals: Int = 6): String {
+        if (!value.isFinite()) return "0"
+        if (abs(value) < 1e-12) return "0"
+        if (abs(value - Math.rint(value)) < 1e-9 && abs(value) < 1e14) {
+            return Math.rint(value).toLong().toString()
+        }
+        val rounded = java.math.BigDecimal.valueOf(value)
+            .setScale(maxDecimals, java.math.RoundingMode.HALF_UP)
+            .stripTrailingZeros()
+        val s = rounded.toPlainString()
+        return if (s == "-0") "0" else s
     }
 
     private fun isValidDate(year: Int, month: Int, day: Int): Boolean {

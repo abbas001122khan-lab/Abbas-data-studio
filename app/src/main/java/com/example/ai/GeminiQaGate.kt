@@ -267,8 +267,8 @@ object GeminiQaGate {
 
             val prompt = """
 You are the built-in AI QA engineer receiving the edited file right after a step completed.
-Inspect the snapshot carefully. If you detect ANY real mistake (corrupted tokens, stray spaces, duplicates, wrong negatives in price/sales/qty columns, inconsistent spelling/casing, or empty values in key columns), include safe auto-fix operations in 'fixes' so the app repairs them immediately before the next step.
-NEVER invent fake business data. Leave 'fixes' empty if the step looks clean.
+Inspect the snapshot carefully. If you detect ANY real structural mistake (corrupted error tokens, stray spaces, exact duplicate rows, inconsistent casing), include safe auto-fix operations in 'fixes' so the app repairs them cleanly.
+NEVER invent fake numbers, NEVER replace blank values with guessed medians/modes, and NEVER flip negative signs (e.g. refunds/returns) automatically. Leave 'fixes' empty if the step looks clean.
 $langLine
 
 Step Completed: ${worker.labelEn} (${worker.shortDesc})
@@ -592,84 +592,9 @@ Optional Extras Included: ML Lab=${output.mlReport != null}, Charts=${output.cha
                     )
                 }
             }
-            "fix_negative" -> {
-                if (colIdx < 0) return frame to null
-                val colName = frame.columns[colIdx]
-                var fixed = 0
-                for (r in rows) {
-                    val num = ValueParsers.parseNumber(r[colIdx])
-                    if (num != null && num < 0) {
-                        val pos = abs(num)
-                        r[colIdx] = if (pos == Math.rint(pos)) pos.toLong().toString() else String.format(Locale.ROOT, "%.2f", pos)
-                        fixed++
-                    }
-                }
-                if (fixed == 0) frame to null else {
-                    val en = "${tagPrefix}Corrected $fixed negative value(s) in '$colName'"
-                    val ur = "${tagPrefix}کالم '$colName' میں $fixed منفی ویلیوز درست کر دیں"
-                    frame.copy(rows = rows.map { it.toList() }) to DataChange(
-                        worker = worker,
-                        type = "ai_step_autofix",
-                        description = if (isUrdu) ur else en,
-                        descriptionEn = en,
-                        before = "Negative values ($fixed)",
-                        after = "Positive values"
-                    )
-                }
-            }
-            "fill_empty_median" -> {
-                if (colIdx < 0) return frame to null
-                val colName = frame.columns[colIdx]
-                val nums = rows.mapNotNull { ValueParsers.parseNumber(it[colIdx]) }.sorted()
-                if (nums.isEmpty()) return frame to null
-                val median = if (nums.size % 2 == 1) nums[nums.size / 2] else (nums[nums.size / 2 - 1] + nums[nums.size / 2]) / 2.0
-                val formatted = if (median == Math.rint(median)) median.toLong().toString() else String.format(Locale.ROOT, "%.2f", median)
-                var filled = 0
-                for (r in rows) {
-                    if (r[colIdx].isBlank()) {
-                        r[colIdx] = formatted
-                        filled++
-                    }
-                }
-                if (filled == 0) frame to null else {
-                    val en = "${tagPrefix}Filled $filled empty cell(s) in '$colName' with median ($formatted)"
-                    val ur = "${tagPrefix}کالم '$colName' کے $filled خالی سیل میڈین ($formatted) سے پُر کیے"
-                    frame.copy(rows = rows.map { it.toList() }) to DataChange(
-                        worker = worker,
-                        type = "ai_step_autofix",
-                        description = if (isUrdu) ur else en,
-                        descriptionEn = en,
-                        before = "Empty ($filled)",
-                        after = formatted
-                    )
-                }
-            }
-            "fill_empty_mode" -> {
-                if (colIdx < 0) return frame to null
-                val colName = frame.columns[colIdx]
-                val modeVal = rows.map { it[colIdx].trim() }
-                    .filter { it.isNotBlank() }
-                    .groupingBy { it }.eachCount()
-                    .maxByOrNull { it.value }?.key ?: return frame to null
-                var filled = 0
-                for (r in rows) {
-                    if (r[colIdx].isBlank()) {
-                        r[colIdx] = modeVal
-                        filled++
-                    }
-                }
-                if (filled == 0) frame to null else {
-                    val en = "${tagPrefix}Filled $filled empty cell(s) in '$colName' with '$modeVal'"
-                    val ur = "${tagPrefix}کالم '$colName' کے $filled خالی سیل '$modeVal' سے پُر کیے"
-                    frame.copy(rows = rows.map { it.toList() }) to DataChange(
-                        worker = worker,
-                        type = "ai_step_autofix",
-                        description = if (isUrdu) ur else en,
-                        descriptionEn = en,
-                        before = "Empty ($filled)",
-                        after = modeVal
-                    )
-                }
+            "fix_negative", "fill_empty_median", "fill_empty_mode" -> {
+                // Never silently alter negative financials or impute missing cells during automated QA sign-off.
+                frame to null
             }
             "standardize_case" -> {
                 if (colIdx < 0) return frame to null
